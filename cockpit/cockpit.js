@@ -42,78 +42,7 @@ function feedback(message) {
   feedbackTimer = setTimeout(() => node.classList.remove("visible"), 1700);
 }
 
-const table = $("#turntable");
-const car = $("#car");
-const frames = 36;
-let frame = 0;
-let requestNumber = 0;
-let framePending = false;
-let adjacentTimer;
-let retryTimer;
-let quickFetch = true;
-const loaded = new Map();
-function frameURL(index) {
-  const finish = state.paint === "silver" ? "" : state.paint + "/";
-  return "assets/orbit/" + finish + (state.lights ? "on/" : "off/") + String(index).padStart(2, "0") + ".webp";
-}
-function preload(url, priority = "high") {
-  if (loaded.has(url)) return loaded.get(url);
-  const img = new Image();
-  img.fetchPriority = priority;
-  const started = performance.now();
-  const job = new Promise((resolve, reject) => {
-    img.onload = () => {
-      const elapsed = performance.now() - started;
-      if (elapsed > 60) quickFetch = elapsed < 650;
-      resolve(img);
-    };
-    img.onerror = () => { loaded.delete(url); quickFetch = false; reject(new Error("frame unavailable")); };
-    img.src = url;
-  });
-  loaded.set(url, job);
-  if (loaded.size > 10) loaded.delete(loaded.keys().next().value);
-  return job;
-}
-function displayFrame(index) {
-  frame = (index % frames + frames) % frames;
-  const slot = frame;
-  ++requestNumber;
-  clearTimeout(adjacentTimer);
-  clearTimeout(retryTimer);
-  const preset = ({0:"前侧", 4:"侧面", 9:"后侧", 13:"正后"})[slot];
-  table.setAttribute("aria-valuenow", String(slot * 10));
-  table.setAttribute("aria-valuetext", (preset ? preset + "视角，" : "") + slot * 10 + " 度");
-  $$("[data-view]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.view) === slot)));
-  if (!framePending) loadCurrentFrame();
-}
-async function loadCurrentFrame(attempt = 0) {
-  const request = requestNumber, slot = frame;
-  framePending = true;
-  try {
-    const img = await preload(frameURL(slot));
-    if (request !== requestNumber) return;
-    car.src = img.src;
-    car.alt = $("#paint-name").textContent + "小鹏 P7，" + table.getAttribute("aria-valuetext") + "，位置灯" + (state.lights ? "点亮" : "关闭");
-    if (location.protocol === "file:" || quickFetch) {
-      adjacentTimer = setTimeout(async () => {
-        for (const delta of [1, -1]) {
-          if (request !== requestNumber || (!quickFetch && location.protocol !== "file:")) return;
-          try { await preload(frameURL((slot + delta + frames) % frames), "low"); } catch { return; }
-        }
-      }, 350);
-    }
-  } catch {
-    if (request === requestNumber) {
-      if (attempt < 2) retryTimer = setTimeout(() => loadCurrentFrame(attempt + 1), 350 * (attempt + 1));
-      else feedback("当前视角图像未能载入");
-    }
-  } finally {
-    framePending = false;
-    // A drag or paint change during the download queues only the latest requested view.
-    if (request !== requestNumber) loadCurrentFrame();
-  }
-}
-$$("[data-view]").forEach(b => b.addEventListener("click", () => displayFrame(Number(b.dataset.view))));
+const orbit = new P7Turntable($("#turntable"), feedback);
 function paintLabel() {
   const input = paints.get(state.paint);
   const label = input.labels[0];
@@ -126,7 +55,7 @@ paintPicker.addEventListener("change", event => {
   if (!paints.has(event.target.value)) return;
   update({paint:event.target.value});
   paintLabel();
-  displayFrame(frame);
+  orbit.setLook(state.paint, state.lights, $("#paint-name").textContent);
 });
 paintPicker.addEventListener("click", event => {
   if (event.detail && event.target.closest("label") &&
@@ -148,28 +77,6 @@ paintPicker.addEventListener("keydown", event => {
     $("summary",paintPicker).focus();
   }
 });
-let drag = null;
-table.addEventListener("pointerdown", e => {
-  if (!e.isPrimary || e.button !== 0) return;
-  drag = { id: e.pointerId, x: e.clientX, start: frame, step: Math.max(9, table.clientWidth / 38) };
-  table.setPointerCapture(e.pointerId);
-});
-table.addEventListener("pointermove", e => {
-  if (!drag || e.pointerId !== drag.id) return;
-  const next = (drag.start + Math.round((e.clientX - drag.x) / drag.step)) % frames;
-  if ((next + frames) % frames !== frame) displayFrame(next);
-});
-function endDrag(e) {
-  if (drag && e.pointerId === drag.id) drag = null;
-}
-["pointerup","pointercancel","lostpointercapture"].forEach(type => table.addEventListener(type,endDrag));
-table.addEventListener("keydown", e => {
-  const next = ({ArrowRight:frame+1,ArrowLeft:frame-1,ArrowUp:frame+1,ArrowDown:frame-1,Home:0,End:35})[e.key];
-  if (next === undefined) return;
-  e.preventDefault();
-  displayFrame(next);
-});
-
 const panel = $("#panel");
 const content = $("#panel-body");
 const range = Math.round(demo.battery * demo.ratedRange / 100);
@@ -193,7 +100,7 @@ $("#lock").addEventListener("click", () => {
 });
 $("#lights").addEventListener("click", () => {
   update({lights:!state.lights});
-  displayFrame(frame);
+  orbit.setLook(state.paint, state.lights, $("#paint-name").textContent);
   feedback(state.lights ? "位置灯已点亮" : "位置灯已关闭");
 });
 
@@ -313,5 +220,5 @@ function setClock() {
 }
 setClock(); setInterval(setClock,12000);
 paintLabel(); paintControls();
-displayFrame(new URLSearchParams(location.search).get("view") === "rear" ? 13 : 0);
+orbit.setLook(state.paint, state.lights, $("#paint-name").textContent);
 redraw();

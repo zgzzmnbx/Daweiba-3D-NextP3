@@ -5,8 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101115">
   <title>小鹏 P7 · 智能座舱</title>
-  <link rel="stylesheet" href="cockpit.css?v=020">
-  <script src="cockpit.js?v=020b" defer></script>
+  <link rel="stylesheet" href="cockpit.css?v=021">
+  <link rel="preload" as="script" href="assets/turntable/green-on-small.js">
+  <script src="orbit-renderer.js?v=021" defer></script>
+  <script src="orbit.js?v=021" defer></script>
+  <script src="cockpit.js?v=021" defer></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -64,11 +67,13 @@
           </div>
           <span class="gear"><b>P</b>驻车</span>
         </div>
-        <div class="turntable" id="turntable" tabindex="0" role="slider" aria-label="车身环视角度" aria-valuemin="0" aria-valuemax="350" aria-valuenow="0" aria-valuetext="前侧视角，0 度">
-          <img id="car" src="assets/orbit/green/on/00.webp" alt="星瀚绿小鹏 P7，前侧视角" draggable="false">
+        <div class="turntable" id="turntable" tabindex="0" role="slider" aria-label="车身环视角度，可用方向键旋转" aria-valuemin="0" aria-valuemax="359.99" aria-valuenow="0" aria-valuetext="前侧视角，0 度">
+          <img id="car" src="assets/orbit/green/on/00.webp" alt="星瀚绿小鹏 P7，前侧视角" width="1120" height="510" fetchpriority="high" draggable="false">
+          <canvas class="orbit-tiles" width="1120" height="510" aria-hidden="true"></canvas>
+          <canvas class="orbit-mesh" width="1120" height="510" aria-hidden="true"></canvas>
         </div>
         <div class="viewbar">
-          <span class="drag-hint"><svg><use href="#i-orbit"/></svg>拖动环视</span>
+          <span class="drag-hint"><svg><use href="#i-orbit"/></svg><span>拖动环视</span></span>
           <div class="views" role="group" aria-label="预设视角">
             <button data-view="0" aria-pressed="true">前侧</button><button data-view="4" aria-pressed="false">侧面</button><button data-view="9" aria-pressed="false">后侧</button><button data-view="13" aria-pressed="false">正后</button>
           </div>
