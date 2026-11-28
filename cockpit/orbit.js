@@ -10,11 +10,14 @@ class P7Turntable {
     this.presets = [...document.querySelectorAll("[data-view]")];
     this.hint = document.querySelector(".drag-hint span");
     this.angle = new URLSearchParams(location.search).get("view") === "rear" ? 130 : 0;
+    this.tilt = 0;
+    this.level = Math.atan2(.35,15.35)*180/Math.PI;
     this.look = "";
     this.frameRequest = 0;
     this.posterRequest = 0;
     this.lookVersion = 0;
     this.smallImages = new Map();
+    this.afterDrag = [];
     this.rendererReady = this.startRenderer();
     this.canvas.addEventListener("webglcontextlost", e => {
       e.preventDefault();
@@ -34,61 +37,72 @@ class P7Turntable {
     else window.addEventListener("resize", resize);
     this.presets.forEach(button => button.addEventListener("click", () => this.select(Number(button.dataset.view)*10)));
     table.addEventListener("keydown", e => {
-      const next = {ArrowRight:this.angle+10, ArrowLeft:this.angle-10, ArrowUp:this.angle+10,
-        ArrowDown:this.angle-10, Home:0, End:350}[e.key];
+      const next = {ArrowRight:[this.angle+10,this.tilt], ArrowLeft:[this.angle-10,this.tilt],
+        ArrowUp:[this.angle,this.tilt+10], ArrowDown:[this.angle,this.tilt-10], Home:[0,0], End:[350,0]}[e.key];
       if (next === undefined) return;
       e.preventDefault();
-      this.select(next);
+      this.select(...next);
     });
     table.addEventListener("pointerdown", e => {
       if (!e.isPrimary || e.button !== 0) return;
-      this.drag = {id:e.pointerId, x:e.clientX, start:this.angle, degrees:380/Math.max(342, table.clientWidth)};
+      this.drag = {id:e.pointerId, x:e.clientX, y:e.clientY,
+        yawStep:380/Math.max(342,table.clientWidth), tiltStep:150/Math.max(200,table.clientHeight)};
       table.setPointerCapture(e.pointerId);
       if (this.atlasLook !== this.look && !this.loading) this.loadLook(this.look,++this.lookVersion);
     });
-    table.addEventListener("pointermove", e => {
-      if (this.drag?.id !== e.pointerId) return;
-      this.move(this.drag.start + (e.clientX-this.drag.x)*this.drag.degrees);
-    });
+    const track = e => {
+      const d=this.drag;
+      if (d?.id !== e.pointerId) return;
+      this.move(this.angle+(e.clientX-d.x)*d.yawStep,this.tilt-(e.clientY-d.y)*d.tiltStep);
+      d.x=e.clientX; d.y=e.clientY;
+    };
+    table.addEventListener("pointermove",track);
     const end = e => {
       if (this.drag?.id !== e.pointerId) return;
-      if (e.type === "pointerup") this.move(this.drag.start + (e.clientX-this.drag.x)*this.drag.degrees);
+      if (e.type === "pointerup") track(e);
       this.drag = null;
       this.settle();
-      const upgrade = this.afterDrag;
-      this.afterDrag = null;
-      if (upgrade) requestAnimationFrame(upgrade);
+      const upgrades=this.afterDrag.splice(0);
+      if (upgrades.length) requestAnimationFrame(()=>upgrades.forEach(apply=>apply()));
     };
     for (const event of ["pointerup","pointercancel","lostpointercapture"]) table.addEventListener(event,end);
   }
   async startRenderer() {
     try {
       const gl = P7OrbitRenderer.context(this.canvas);
-      if (!gl) return;
       this.mesh = this.mesh || P7OrbitResources.mesh();
-      const gpu = new P7OrbitRenderer(this.canvas, await this.mesh, gl);
+      this.meshData = await this.mesh;
+      this.camera = new P7OrbitCamera(this.meshData.rig);
+      this.level = this.camera.level;
+      if (!gl) {this.schedule(); return;}
+      const gpu = new P7OrbitRenderer(this.canvas, this.meshData, gl);
       gpu.resize(this.table.clientWidth, this.table.clientHeight);
       if (this.atlas) {
         gpu.texture(this.atlas);
-        gpu.draw(this.angle);
+        if (this.elevated) gpu.texture(this.elevated,true);
+        gpu.draw(this.angle,this.tilt);
       }
       this.gpu = gpu;
+      this.software = null;
       this.dense = null;
       this.schedule();
     } catch {
-      // Canvas 2D can still draw any direction from the decoded sheet.
+      // Keep the decoded views available if the mesh or WebGL is unavailable.
       this.gpu = null;
+      this.schedule();
     }
   }
-  move(degrees) {
+  move(degrees,tilt=this.tilt) {
     const next = ((degrees % 360) + 360) % 360;
-    if (this.angle === next) return;
+    const height = Math.max(-88-this.level,Math.min(88-this.level,tilt));
+    if (this.angle === next && this.tilt === height) return;
     this.angle = next;
+    this.tilt = Math.abs(height)<.0001 ? 0 : height;
     this.posterRequest++;
     this.schedule();
   }
-  select(degrees) {
-    this.move(degrees);
+  select(degrees,tilt=0) {
+    this.move(degrees,tilt);
     this.settle();
   }
   schedule() {
@@ -105,7 +119,7 @@ class P7Turntable {
     this.name = name;
     this.lights = lights;
     this.folder = "assets/orbit/" + (paint === "silver" ? "" : paint+"/") + (lights ? "on/" : "off/");
-    this.afterDrag = null;
+    this.afterDrag.length = 0;
     this.still = "";
     this.posterRequest++;
     this.ready(false);
@@ -115,27 +129,35 @@ class P7Turntable {
   ready(loaded) {
     this.table.dataset.orbitReady = String(loaded);
     this.table.setAttribute("aria-busy",String(!loaded));
-    this.hint.textContent = loaded ? "拖动环视" : "正在载入环视";
+    this.hint.textContent = loaded ? "左右旋转，上下俯仰" : "正在载入环视";
+  }
+  async compact(look,size,version) {
+    const key=look+"-"+size;
+    if (this.smallImages.has(key)) return this.smallImages.get(key);
+    const img=await this.readImage(look,size,"high",version);
+    if (version===this.lookVersion) {
+      this.smallImages.set(key,img);
+      if (this.smallImages.size>6) this.smallImages.delete(this.smallImages.keys().next().value);
+    }
+    return img;
   }
   async loadLook(look, version) {
     this.loading = true;
     try {
-      let small = this.smallImages.get(look);
-      if (!small) {
-        small = await this.readImage(look, "small", "high", version);
-        if (version !== this.lookVersion) return;
-        this.smallImages.set(look,small);
-        if (this.smallImages.size > 3) this.smallImages.delete(this.smallImages.keys().next().value);
-      }
+      const extra=this.compact(look,"elev-small",version).catch(()=>null);
+      const small=await this.compact(look,"small",version);
+      if (version !== this.lookVersion) return;
       this.useAtlas(small);
+      const raised=await extra;
+      if (version !== this.lookVersion) return;
+      if (raised) this.useElevated(raised);
       await this.rendererReady;
       if (version !== this.lookVersion) return;
-      if (this.gpu) {
-        const detail = await this.readImage(look, "detail", "low", version);
-        this.whenStill(version, () => this.useAtlas(detail));
-      } else {
-        await this.loadDense(look,version);
-      }
+      const horizon=this.readImage(look,"detail","low",version).then(img=>
+        this.whenStill(version,()=>this.useAtlas(img)));
+      const elevation=this.readImage(look,"elev-detail","low",version).then(img=>
+        this.whenStill(version,()=>this.useElevated(img)));
+      await Promise.all([horizon,elevation,this.gpu ? null : this.loadDense(look,version)]);
     } catch {
       if (version === this.lookVersion && this.atlasLook !== look) {
         this.loading = false;
@@ -151,7 +173,7 @@ class P7Turntable {
       const dense = await this.readImage(look, "dense", "low", version);
       this.whenStill(version, () => {
         if (!this.gpu) {
-          this.drawTile(dense, this.angle, true);
+          if (!this.tilt) this.drawTile(dense, this.angle, true);
           this.dense = dense;
           this.schedule();
         }
@@ -176,19 +198,29 @@ class P7Turntable {
     }
   }
   useAtlas(img) {
-    if (this.atlasLook !== this.look) this.dense = null;
+    if (this.atlasLook !== this.look) {
+      this.dense=null;
+      this.elevated=null;
+      if (this.gpu) this.gpu.hasElevations=false;
+      this.software?.views.clear();
+    }
     this.atlas = img;
     this.atlasLook = this.look;
     if (this.gpu) {
       this.gpu.texture(img);
-      if (!this.drag) this.gpu.draw(this.angle);
+      if (!this.drag) this.gpu.draw(this.angle,this.tilt);
     }
     this.ready(true);
     this.schedule();
   }
+  useElevated(img) {
+    this.elevated=img;
+    if (this.gpu) this.gpu.texture(img,true);
+    this.schedule();
+  }
   whenStill(version, work) {
     if (version !== this.lookVersion) return;
-    if (this.drag) this.afterDrag = () => this.whenStill(version,work);
+    if (this.drag) this.afterDrag.push(()=>this.whenStill(version,work));
     else work();
   }
   posterURL(slot) {
@@ -196,6 +228,7 @@ class P7Turntable {
   }
   settle() {
     this.schedule();
+    if (this.tilt) return;
     const slot = Math.round(this.angle/10) % 36;
     const distance = Math.abs(this.angle-slot*10);
     if ((Math.min(distance,360-distance) > .001) && (this.atlasLook === this.look || this.loading)) return;
@@ -225,35 +258,49 @@ class P7Turntable {
     const columns = dense ? 12 : 6;
     const step = dense ? 2 : 10;
     const index = Math.round(angle/step) % (360/step);
-    const width = source.width/columns, height = source.height/(dense ? 15 : 6);
-    if (this.tiles.width !== width) {
+    this.blit(source,columns,dense?15:6,index%columns,Math.floor(index/columns));
+    return index*step;
+  }
+  blit(source,columns,rows,x,y) {
+    const width = source.width/columns, height = source.height/rows;
+    if (this.tiles.width !== width || this.tiles.height !== height) {
       this.tiles.width = width;
       this.tiles.height = height;
     }
     // Use CPU-backed blits in the software path; uploading the entire sheet stalls small GPUs.
     const ctx = this.tiles.getContext("2d",{willReadFrequently:true});
     ctx.clearRect(0,0,width,height);
-    ctx.drawImage(source,(index%columns)*width,Math.floor(index/columns)*height,width,height,0,0,width,height);
-    return index*step;
+    ctx.drawImage(source,x*width,y*height,width,height,0,0,width,height);
   }
   draw() {
     const slot = Math.round(this.angle/10) % 36;
-    const close = Math.abs(this.angle/10-Math.round(this.angle/10)) < .0001;
-    const exact = (close || this.atlasLook!==this.look) && this.still === this.posterURL(slot);
+    const close = !this.tilt && Math.abs(this.angle/10-Math.round(this.angle/10)) < .0001;
+    const exact = !this.tilt && (close || this.atlasLook!==this.look) && this.still === this.posterURL(slot);
     let surface = "still", displayed = this.angle;
     if (this.atlas && (!exact || this.drag)) {
       if (this.gpu) {
-        this.gpu.draw(this.angle);
+        this.gpu.draw(this.angle,this.tilt);
         surface = "mesh";
+      } else if (this.tilt && this.meshData) {
+        this.software ||= new P7SoftwareOrbit(this.meshData);
+        this.software.draw(this.tiles,this.angle,this.tilt,this.atlas,this.elevated);
+        surface = "tiles";
+      } else if (this.tilt && this.elevated) {
+        this.camera ||= new P7OrbitCamera();
+        const {sources,weights}=this.camera.view(this.angle,this.tilt,true);
+        const s=sources[weights.indexOf(Math.max(...weights))];
+        this.blit(s.raised?this.elevated:this.atlas,6,s.rows,s.x,s.y);
+        surface = "tiles";
       } else {
         displayed = this.drawTile(this.dense || this.atlas,this.angle,!!this.dense);
         surface = "tiles";
       }
     }
     this.table.dataset.surface = surface;
+    this.table.dataset.elevation = (this.level+this.tilt).toFixed(2);
     const value = String(Math.min(359.99, Math.round(displayed*100)/100));
     const preset = this.presets.find(b => close && Number(b.dataset.view)===slot);
-    const description = (preset ? preset.textContent+"视角，" : "") + Math.round(displayed)%360 + " 度";
+    const description = (preset ? preset.textContent+"视角，" : "") + "方位 "+Math.round(displayed)%360+" 度，俯仰 "+Math.round(this.level+this.tilt)+" 度";
     this.table.setAttribute("aria-valuenow",value);
     this.table.setAttribute("aria-valuetext",description);
     for (const b of this.presets) {

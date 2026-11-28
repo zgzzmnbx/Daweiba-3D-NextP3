@@ -65,8 +65,7 @@ const P7OrbitResources = (() => {
   return {image, mesh, url};
 })();
 
-// Project the two neighboring Cycles photographs onto the actual exterior mesh.
-// Camera basis, lens and target match model/studio.py. The moving silhouette is geometric.
+// Reproject the neighboring Blender views in azimuth and elevation onto the exterior mesh.
 class P7OrbitRenderer {
   static context(canvas) {
     return canvas.getContext("webgl", {alpha:true, antialias:true, depth:true, powerPreference:"low-power", failIfMajorPerformanceCaveat:true});
@@ -75,68 +74,78 @@ class P7OrbitRenderer {
     if (!gl) throw new Error("WebGL unavailable");
     this.gl = gl;
     this.canvas = canvas;
-    // Earlier mesh packs did not carry their camera calibration.
-    const rig = mesh.rig || {radius:8.8, rise:.97, target:[-.07,0,.69], focalScale:110/36, start:-40};
-    this.startAngle = rig.start;
+    this.camera = new P7OrbitCamera(mesh.rig);
+    const rig = this.camera.rig;
     const vert = `
       attribute vec3 point;
-      uniform vec2 camera, previous, following;
-      uniform vec3 target, lens;
-      varying highp vec3 projectionA, projectionB;
-      vec3 project(vec3 world, vec2 bearing) {
+      uniform vec4 camera, sources[4], ranges;
+      uniform vec3 target;
+      uniform float lens, distanceToCamera;
+      varying highp vec3 projectionA, projectionB, projectionC, projectionD;
+      varying highp vec2 floorXY;
+      vec3 project(vec3 world, vec4 direction, float distanceToEye) {
         vec3 p = world - target;
-        vec2 slope = normalize(lens.xy);
-        float radial = dot(p.xy, vec2(bearing.x, -bearing.y));
-        float depth = length(lens.xy) - dot(vec2(radial, p.z), slope);
-        return vec3(dot(p.xy, bearing.yx) * lens.z,
-          (p.z*slope.x - radial*slope.y) * lens.z * (1120.0/510.0), depth);
+        float radial = dot(p.xy, vec2(direction.x, -direction.y));
+        return vec3(dot(p.xy,direction.yx)*lens,
+          (p.z*direction.w-radial*direction.z)*lens*(1120.0/510.0),
+          distanceToEye-radial*direction.w-p.z*direction.z);
       }
       void main() {
-        vec3 view = project(point, camera);
+        vec3 view = project(point,camera,distanceToCamera);
         gl_Position = vec4(view.xy, view.z - 2.0, view.z);
-        projectionA = project(point, previous);
-        projectionB = project(point, following);
+        projectionA=project(point,sources[0],ranges.x);
+        projectionB=project(point,sources[1],ranges.y);
+        projectionC=project(point,sources[2],ranges.z);
+        projectionD=project(point,sources[3],ranges.w);
+        floorXY=point.xy;
       }`;
     const frag = `
       precision highp float;
-      varying highp vec3 projectionA, projectionB;
-      uniform sampler2D atlas, depthViews;
-      uniform vec2 tileA, tileB, inset;
-      uniform float fraction, ground, depthPass;
-      uniform float nearDepth;
-      vec4 sampleView(vec3 p, vec2 tile) {
-        vec2 uv = vec2(0.5) + vec2(0.5,-0.5) * p.xy / p.z;
-        if (any(lessThan(uv,vec2(0.0))) || any(greaterThan(uv,vec2(1.0)))) return vec4(0.0);
-        return texture2D(atlas, (tile + clamp(uv, inset, 1.0-inset))/6.0);
-      }
+      varying highp vec3 projectionA, projectionB, projectionC, projectionD;
+      varying highp vec2 floorXY;
+      uniform sampler2D atlas, elevations, depthViews;
+      uniform vec4 tiles[4], weights, ranges;
+      uniform vec2 inset, elevatedInset;
+      uniform float ground, depthPass, distanceToCamera, softenShadow;
       float shadow(vec4 p) {
         float value = max(max(p.r,p.g),p.b) / max(p.a,0.001);
         return p.a * (1.0-smoothstep(0.008,0.035,value));
       }
-      float visible(vec3 projection, float halfIndex) {
-        vec2 uv = vec2(0.5) + 0.5*projection.xy/projection.z;
-        if (any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1)))) return 0.0;
-        vec4 depth = texture2D(depthViews, vec2((halfIndex+uv.x)*0.5, uv.y));
-        float metres = nearDepth + 8.0*(depth.r+depth.g/255.0);
-        return 1.0 - depth.a*smoothstep(0.045,0.15,projection.z-metres);
+      void accumulate(vec3 p, vec4 tile, vec2 cell, float weight, float range,
+                      inout vec4 color, inout float total) {
+        if (weight<0.00001) return;
+        vec2 uv=vec2(.5)+vec2(.5,-.5)*p.xy/p.z;
+        if(any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1)))) return;
+        vec4 texel;
+        if(tile.z<0.) texel=texture2D(elevations,tile.xy+clamp(uv,elevatedInset,1.-elevatedInset)*abs(tile.zw));
+        else texel=texture2D(atlas,tile.xy+clamp(uv,inset,1.-inset)*tile.zw);
+        vec4 depth=texture2D(depthViews,(cell+vec2(uv.x,1.-uv.y))*.5);
+        float metres=range-4.+8.*(depth.r+depth.g/255.);
+        float visibility=1.-depth.a*smoothstep(.045,.15,p.z-metres);
+        if(ground>.5) {color.a+=weight*shadow(texel)*visibility; return;}
+        float contribution=weight*smoothstep(.1,.94,texel.a)*mix(.008,1.,visibility);
+        color+=texel*contribution;
+        total+=contribution;
       }
       void main() {
         if (depthPass>0.5) {
-          float metres = clamp((1.0/gl_FragCoord.w-nearDepth)/8.0,0.0,0.9999);
+          float metres = clamp((1.0/gl_FragCoord.w-distanceToCamera+4.)/8.0,0.0,0.9999);
           vec2 packedDepth = fract(metres*vec2(1.0,255.0));
           gl_FragColor = vec4(packedDepth.x-packedDepth.y/255.0,packedDepth.y,0,1);
           return;
         }
-        vec4 a = sampleView(projectionA,tileA), b = sampleView(projectionB,tileB);
-        float va=visible(projectionA,0.0), vb=visible(projectionB,1.0);
-        if (ground > 0.5) {
-          gl_FragColor = vec4(0.0,0.0,0.0,mix(shadow(a)*va,shadow(b)*vb,fraction));
-          return;
+        vec4 color=vec4(0); float total=0.;
+        accumulate(projectionA,tiles[0],vec2(0,0),weights.x,ranges.x,color,total);
+        accumulate(projectionB,tiles[1],vec2(1,0),weights.y,ranges.y,color,total);
+        accumulate(projectionC,tiles[2],vec2(0,1),weights.z,ranges.z,color,total);
+        accumulate(projectionD,tiles[3],vec2(1,1),weights.w,ranges.w,color,total);
+        if(ground>.5) {
+          vec2 edge=smoothstep(vec2(2.6,1.3),vec2(3.9,2.9),abs(floorXY));
+          color.a*=mix(1.,(1.-edge.x)*(1.-edge.y),softenShadow);
+          gl_FragColor=color; return;
         }
-        float wa = (1.0-fraction)*smoothstep(0.1,0.94,a.a)*mix(0.008,1.0,va);
-        float wb = fraction*smoothstep(0.1,0.94,b.a)*mix(0.008,1.0,vb);
-        if (wa+wb < 0.001) discard;
-        gl_FragColor = (a*wa+b*wb)/(wa+wb);
+        if(total<.001) discard;
+        gl_FragColor=color/total;
       }`;
     const program = gl.createProgram();
     for (const [type, text] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]]) {
@@ -151,10 +160,9 @@ class P7OrbitRenderer {
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
     gl.uniform3fv(gl.getUniformLocation(program,"target"),rig.target);
-    gl.uniform3f(gl.getUniformLocation(program,"lens"),rig.radius,rig.rise,rig.focalScale);
-    gl.uniform1f(gl.getUniformLocation(program,"nearDepth"),Math.hypot(rig.radius,rig.rise)-4);
+    gl.uniform1f(gl.getUniformLocation(program,"lens"),rig.focalScale);
     this.point = gl.getAttribLocation(program, "point");
-    this.u = Object.fromEntries(["camera","previous","following","tileA","tileB","fraction","ground","inset","depthPass"].map(n => [n, gl.getUniformLocation(program,n)]));
+    this.u = Object.fromEntries(["camera","distanceToCamera","sources[0]","tiles[0]","ranges","weights","ground","inset","elevatedInset","depthPass","softenShadow"].map(n => [n, gl.getUniformLocation(program,n)]));
     function upload(kind, data) {
       const buffer = gl.createBuffer();
       gl.bindBuffer(kind, buffer);
@@ -176,14 +184,18 @@ class P7OrbitRenderer {
       return tex;
     }
     this.appearance = texture(gl.LINEAR);
+    gl.activeTexture(gl.TEXTURE2);
+    this.raisedAppearance = texture(gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
+    gl.uniform1i(gl.getUniformLocation(program,"elevations"),2);
     gl.activeTexture(gl.TEXTURE1);
     this.depthTexture = texture(gl.NEAREST);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,896,204,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,896,408,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
     this.depthBuffer = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.depthBuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.depthTexture,0);
     gl.bindRenderbuffer(gl.RENDERBUFFER,gl.createRenderbuffer());
-    gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,896,204);
+    gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,896,408);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,gl.getParameter(gl.RENDERBUFFER_BINDING));
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw new Error("Depth views unavailable");
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
@@ -194,18 +206,22 @@ class P7OrbitRenderer {
     this.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
     gl.enable(gl.DEPTH_TEST);
   }
-  texture(img) {
+  texture(img, raised=false) {
     const gl = this.gl;
+    const rows=raised ? this.camera.extraRows : 6;
     if (img.width > this.maxTexture || img.height > this.maxTexture) {
       const reduced = document.createElement("canvas");
       const scale = Math.min(this.maxTexture/img.width, this.maxTexture/img.height);
       reduced.width = 6*Math.floor(img.width*scale/6);
-      reduced.height = 6*Math.floor(img.height*scale/6);
+      reduced.height = rows*Math.floor(img.height*scale/rows);
       reduced.getContext("2d").drawImage(img,0,0,reduced.width,reduced.height);
       img = reduced;
     }
+    gl.activeTexture(raised ? gl.TEXTURE2 : gl.TEXTURE0);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
-    gl.uniform2f(this.u.inset, 3/img.width, 3/img.height);
+    gl.uniform2f(raised ? this.u.elevatedInset : this.u.inset, 3/img.width, rows*.5/img.height);
+    gl.activeTexture(gl.TEXTURE0);
+    if (raised) this.hasElevations=true;
     return true;
   }
   resize(width, height) {
@@ -218,17 +234,27 @@ class P7OrbitRenderer {
     }
     this.gl.viewport(0,0,w,h);
   }
-  draw(angle) {
+  draw(angle,tilt=0) {
     const gl = this.gl, u = this.u;
-    const from = Math.floor(angle/10), to = (from+1)%36;
-    const startAngle = this.startAngle;
-    function bearing(name, deg) {
-      const rad = (deg+startAngle)*Math.PI/180;
-      gl.uniform2f(name, Math.sin(rad), Math.cos(rad));
+    const view=this.camera.view(angle,tilt,this.hasElevations);
+    const key=view.sources.map(s=>s.key).join("/");
+    function pointCamera(pose) {
+      gl.uniform4f(u.camera,pose.sa,pose.ca,pose.sp,pose.cp);
+      gl.uniform1f(u.distanceToCamera,pose.distance);
     }
     // Reject a source photograph where a closer part of the car would occlude the point.
-    // The two source depths are reused at every intermediate angle within this sector.
-    if (this.sector !== from) {
+    // Source depths are reused while the camera stays between the same photographs.
+    if (this.sector !== key) {
+      const sources=[], tiles=[], ranges=[];
+      for (let i=0;i<4;i++) {
+        const s=view.sources[i] || view.sources[0], p=s.pose;
+        sources.push(p.sa,p.ca,p.sp,p.cp);
+        tiles.push(s.x/6,s.y/s.rows,(s.raised?-1:1)/6,1/s.rows);
+        ranges.push(p.distance);
+      }
+      gl.uniform4fv(u["sources[0]"],sources);
+      gl.uniform4fv(u["tiles[0]"],tiles);
+      gl.uniform4fv(u.ranges,ranges);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D,this.appearance);
       gl.bindFramebuffer(gl.FRAMEBUFFER,this.depthBuffer);
@@ -236,9 +262,9 @@ class P7OrbitRenderer {
       gl.uniform1f(u.depthPass,1);
       gl.bindBuffer(gl.ARRAY_BUFFER,this.body);
       gl.vertexAttribPointer(this.point,3,gl.FLOAT,false,0,0);
-      for (let side=0; side<2; side++) {
-        gl.viewport(side*448,0,448,204);
-        bearing(u.camera,(from+side)*10);
+      for (let side=0; side<view.sources.length; side++) {
+        gl.viewport((side%2)*448,Math.floor(side/2)*204,448,204);
+        pointCamera(view.sources[side].pose);
         gl.drawElements(gl.TRIANGLES,this.count,gl.UNSIGNED_SHORT,0);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
@@ -246,18 +272,18 @@ class P7OrbitRenderer {
       gl.uniform1f(u.depthPass,0);
       gl.bindTexture(gl.TEXTURE_2D,this.depthTexture);
       gl.activeTexture(gl.TEXTURE0);
-      this.sector = from;
+      this.sector = key;
     }
-    bearing(u.camera, angle); bearing(u.previous, from*10); bearing(u.following, to*10);
-    gl.uniform2f(u.tileA, from%6, Math.floor(from/6));
-    gl.uniform2f(u.tileB, to%6, Math.floor(to/6));
-    gl.uniform1f(u.fraction, angle/10-from);
+    pointCamera(view.camera);
+    const w=view.weights;
+    gl.uniform4f(u.weights,w[0],w[1],w[2]||0,w[3]||0);
+    gl.uniform1f(u.softenShadow,Math.min(1,Math.abs(tilt)/12));
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.floor);
     gl.vertexAttribPointer(this.point,3,gl.FLOAT,false,0,0);
     gl.uniform1f(u.ground,1);
     gl.depthMask(false);
-    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    if (this.camera.rig.target[2]+view.camera.sp*view.camera.distance>0) gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
     gl.depthMask(true);
     gl.bindBuffer(gl.ARRAY_BUFFER,this.body);
     gl.vertexAttribPointer(this.point,3,gl.FLOAT,false,0,0);
