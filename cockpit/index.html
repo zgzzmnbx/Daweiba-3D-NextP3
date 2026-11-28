@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101115">
   <title>小鹏 P7 · 智能座舱</title>
-  <link rel="stylesheet" href="cockpit.css">
-  <script src="cockpit.js" defer></script>
+  <link rel="stylesheet" href="cockpit.css?v=020">
+  <script src="cockpit.js?v=020b" defer></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -41,16 +41,36 @@
       <section class="studio" aria-labelledby="vehicle-title">
         <div class="stage-wash"></div><div class="stage-floor"></div>
         <div class="vehicle-heading">
-          <div><h1 id="vehicle-title">小鹏 <em>P7</em></h1><p class="variant"><i class="paint-chip"></i>新月银<span></span>820 超长续航版</p></div>
+          <div>
+            <h1 id="vehicle-title">小鹏 <em>P7</em></h1>
+            <div class="variant">
+              <details class="paint-picker" id="paint-picker">
+                <summary aria-label="选择车身颜色，当前为星瀚绿" title="选择车身颜色">
+                  <i class="paint-chip" aria-hidden="true"></i><b id="paint-name">星瀚绿</b><svg aria-hidden="true"><use href="#i-next"/></svg>
+                </summary>
+                <fieldset class="paint-palette">
+                  <legend>车身颜色</legend>
+                  <label style="--swatch:#32646b"><input type="radio" name="paint" value="green" checked><i aria-hidden="true"></i><span>星瀚绿</span></label>
+                  <label style="--swatch:#acb3c1"><input type="radio" name="paint" value="silver"><i aria-hidden="true"></i><span>新月银</span></label>
+                  <label style="--swatch:#728295"><input type="radio" name="paint" value="graphite"><i aria-hidden="true"></i><span>微星灰</span></label>
+                  <label style="--swatch:#93809e"><input type="radio" name="paint" value="purple"><i aria-hidden="true"></i><span>星暮紫</span></label>
+                  <label style="--swatch:#416da6"><input type="radio" name="paint" value="blue"><i aria-hidden="true"></i><span>星芒蓝</span></label>
+                  <label style="--swatch:#ccd244"><input type="radio" name="paint" value="yellow"><i aria-hidden="true"></i><span>律动黄</span></label>
+                  <label class="matte" style="--swatch:#969ba6"><input type="radio" name="paint" value="matte"><i aria-hidden="true"></i><span>哑光新月银</span></label>
+                </fieldset>
+              </details>
+              <i class="variant-divider" aria-hidden="true"></i>820 超长续航版
+            </div>
+          </div>
           <span class="gear"><b>P</b>驻车</span>
         </div>
         <div class="turntable" id="turntable" tabindex="0" role="slider" aria-label="车身环视角度" aria-valuemin="0" aria-valuemax="350" aria-valuenow="0" aria-valuetext="前侧视角，0 度">
-          <img id="car" src="assets/orbit/on/00.webp" alt="新月银小鹏 P7 的 Blender 模型，前侧视角" draggable="false">
+          <img id="car" src="assets/orbit/green/on/00.webp" alt="星瀚绿小鹏 P7，前侧视角" draggable="false">
         </div>
         <div class="viewbar">
           <span class="drag-hint"><svg><use href="#i-orbit"/></svg>拖动环视</span>
           <div class="views" role="group" aria-label="预设视角">
-            <button data-view="0" aria-pressed="true">前侧</button><button data-view="4" aria-pressed="false">侧面</button><button data-view="9" aria-pressed="false">后侧</button>
+            <button data-view="0" aria-pressed="true">前侧</button><button data-view="4" aria-pressed="false">侧面</button><button data-view="9" aria-pressed="false">后侧</button><button data-view="13" aria-pressed="false">正后</button>
           </div>
         </div>
       </section>

@@ -13,12 +13,13 @@ HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 import body
 import wheels
+from finishes import DEFAULT, MATERIAL, PAINTS, add_variants, apply_paint
 from geometry import aim, box, collection, line, material, mesh, patch, points
 
 
 def materials():
     mats = {key:material(*values) for key,values in {
-        'paint':('01 · New Moon | multicoat silver',(.39,.420,.475),.88,.275,.24),
+        'paint':(MATERIAL,PAINTS[DEFAULT][1]),
         'glass':('02 · Solar glazing | smoke',(.017,.030,.048),.34,.210,.11),
         'sideglass':('03 · Side glazing | smoked graphite',(.014,.024,.037),.30,.185,.11),
         'roofglass':('04 · Panoramic roof | dark blue',(.012,.023,.039),.30,.210,.10),
@@ -36,12 +37,15 @@ def materials():
         'lampglass':('16 · Optical smoked lens',(.005,.009,.015),.12,.24,.10),
         'drl':('17 · DRL | daylight',(.77,.88,1.0),.13,.16,.2,4.0),
         'lowbeam':('18 · Matrix elements',(.49,.64,.79),.21,.17,.1,1.5),
-        'tail':('19 · Tail light | ruby',(.88,.013,.018),.14,.20,.23,3),
+        'tail':('19 · Tail light | ruby',(.86,.006,.009),.14,.20,.23,1.85),
         'badge':('20 · Brushed bright emblem',(.89,.90,.92),.79,.19,.2,.18),
         'leather':('21 · Cabin | mineral grey',(.11,.128,.15),.04,.43),
         'screen':('22 · Centre display',(.018,.021,.034),.0,.36),
         'frit':('23 · Glazing | enamel frit',(.010,.015,.021),0,.64),
+        'ruby':('24 · Taillamp | passive ruby lens',(.143,.0035,.006),.38,.19,.45),
+        'gunmetal':('25 · Tailgate | dark titanium',(.058,.065,.072),.82,.24,.18),
     }.items()}
+    apply_paint(mats['paint'],DEFAULT)
     frit=mats['frit'].node_tree
     enamel=frit.nodes.new('ShaderNodeEmission')
     enamel.inputs[0].default_value=(.010,.015,.021,1)
@@ -76,13 +80,14 @@ def materials():
 def plates(m,g):
     for side,name in ((-1,"Front"),(1,"Rear")):
         face=body.end_point(body.FRONT if side<0 else body.REAR,0,.72)
-        x=face[0]+side*(.045 if side<0 else .006)
-        z=face[2]
+        x=face[0]-.045 if side<0 else body.rear_at(0,.346,.021)[0]
+        z=face[2] if side<0 else .346
         if side<0:
             for y in (-.125,.125):
                 box("Front | floating plate support",(x+.027,y,z),(.067,.018,.027),m['trim'],g,.005)
-        box(name+" | plate mount",(x,0,z),(.036,.414,.105),m['gap'],g,.012)
-        box(name+" | plate",(x+side*.021,0,z),(.010,.388,.095),m['trim'],g,.004)
+        w,h=(.414,.105) if side<0 else (.483,.142)
+        box(name+" | plate mount",(x,0,z),(.036,w,h),m['gap'],g,.012)
+        box(name+" | plate",(x+side*.021,0,z),(.010,w-.018,h-.012),m['trim'],g,.004)
         data=bpy.data.curves.new(name+" P7",'FONT')
         data.body="THE NEXT  P7"
         data.align_x='CENTER'
@@ -253,7 +258,8 @@ def main():
     sc.unit_settings.length_unit='METERS'
     sc['vehicle']="XPENG P7 / E29 · 820 · independent exterior study"
     sc['reference_mm']="5017 × 1970 × 1427, wheelbase 3008; width excludes mirrors"
-    sc['version']="0.1.0"
+    sc['version']="0.2.0"
+    sc['exterior_paint']=PAINTS[DEFAULT][0]
     vehicle=collection("P7 · E29",sc.collection)
     names={'body':'01 | Exterior panels','glass':'02 | Glass and pillars',
            'trim':'03 | Exterior details','lights':'04 | Lighting','wheels':'05 | Wheels',
@@ -264,6 +270,7 @@ def main():
     wheels.build(groups['wheels'],m)
     plates(m,groups['trim'])
     cockpit(m,groups['cabin'])
+    add_variants(vehicle,m['paint'])
     add_reference()
     cam=studio(collection("Studio",sc.collection))
     for area in bpy.context.screen.areas:

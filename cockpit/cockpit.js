@@ -4,7 +4,9 @@ const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const icon = (name) => '<svg aria-hidden="true"><use href="#i-' + name + '"></use></svg>';
 const key = "xpeng-e29.cockpit.1";
-const defaults = { locked: true, lights: true, ac: true, temp: 22, fan: 0, limit: 90, mode: "标准" };
+const paintPicker = $("#paint-picker");
+const paints = new Map($$('input[name="paint"]',paintPicker).map(input => [input.value,input]));
+const defaults = { locked: true, lights: true, ac: true, temp: 22, fan: 0, limit: 90, mode: "标准", paint: "green" };
 const modes = { "节能": "加速响应平缓，优先考虑续航。", "标准": "兼顾日常通勤的响应与舒适度。", "运动": "加速响应更直接，转向手感更沉稳。" };
 const demo = Object.freeze({ battery: 82, ratedRange: 820, km: 28.6, minutes: 42, consumption: 13.2 });
 const samples = [11.7,11.9,12.3,12.1,11.8,12.6,13.0,12.8,13.4,13.0,12.7,13.1,13.8,14.4,
@@ -19,6 +21,7 @@ function restore() {
     if (Number.isInteger(data.fan) && data.fan >= 0 && data.fan <= 5) result.fan = data.fan;
     if ([80,90,100].includes(data.limit)) result.limit = data.limit;
     if (Object.prototype.hasOwnProperty.call(modes, data.mode)) result.mode = data.mode;
+    if (paints.has(data.paint)) result.paint = data.paint;
   } catch { /* Storage may be unavailable in an embedded browser. */ }
   return result;
 }
@@ -44,16 +47,27 @@ const car = $("#car");
 const frames = 36;
 let frame = 0;
 let requestNumber = 0;
+let framePending = false;
+let adjacentTimer;
+let retryTimer;
+let quickFetch = true;
 const loaded = new Map();
 function frameURL(index) {
-  return "assets/orbit/" + (state.lights ? "on/" : "off/") + String(index).padStart(2, "0") + ".webp";
+  const finish = state.paint === "silver" ? "" : state.paint + "/";
+  return "assets/orbit/" + finish + (state.lights ? "on/" : "off/") + String(index).padStart(2, "0") + ".webp";
 }
-function preload(url) {
+function preload(url, priority = "high") {
   if (loaded.has(url)) return loaded.get(url);
   const img = new Image();
+  img.fetchPriority = priority;
+  const started = performance.now();
   const job = new Promise((resolve, reject) => {
-    img.onload = () => resolve(img);
-    img.onerror = () => { loaded.delete(url); reject(new Error("frame unavailable")); };
+    img.onload = () => {
+      const elapsed = performance.now() - started;
+      if (elapsed > 60) quickFetch = elapsed < 650;
+      resolve(img);
+    };
+    img.onerror = () => { loaded.delete(url); quickFetch = false; reject(new Error("frame unavailable")); };
     img.src = url;
   });
   loaded.set(url, job);
@@ -63,19 +77,77 @@ function preload(url) {
 function displayFrame(index) {
   frame = (index % frames + frames) % frames;
   const slot = frame;
-  const request = ++requestNumber;
-  const preset = ({0:"前侧", 4:"侧面", 9:"后侧"})[slot];
+  ++requestNumber;
+  clearTimeout(adjacentTimer);
+  clearTimeout(retryTimer);
+  const preset = ({0:"前侧", 4:"侧面", 9:"后侧", 13:"正后"})[slot];
   table.setAttribute("aria-valuenow", String(slot * 10));
   table.setAttribute("aria-valuetext", (preset ? preset + "视角，" : "") + slot * 10 + " 度");
   $$("[data-view]").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.view) === slot)));
-  preload(frameURL(slot)).then(img => {
+  if (!framePending) loadCurrentFrame();
+}
+async function loadCurrentFrame(attempt = 0) {
+  const request = requestNumber, slot = frame;
+  framePending = true;
+  try {
+    const img = await preload(frameURL(slot));
     if (request !== requestNumber) return;
     car.src = img.src;
-    car.alt = "小鹏 P7 三维模型，" + (preset || slot * 10 + " 度") + "视角，位置灯" + (state.lights ? "点亮" : "关闭");
-    for (const delta of [-1, 1]) preload(frameURL((slot + delta + frames) % frames)).catch(() => {});
-  }).catch(() => { if (request === requestNumber) feedback("当前视角图像未能载入"); });
+    car.alt = $("#paint-name").textContent + "小鹏 P7，" + table.getAttribute("aria-valuetext") + "，位置灯" + (state.lights ? "点亮" : "关闭");
+    if (location.protocol === "file:" || quickFetch) {
+      adjacentTimer = setTimeout(async () => {
+        for (const delta of [1, -1]) {
+          if (request !== requestNumber || (!quickFetch && location.protocol !== "file:")) return;
+          try { await preload(frameURL((slot + delta + frames) % frames), "low"); } catch { return; }
+        }
+      }, 350);
+    }
+  } catch {
+    if (request === requestNumber) {
+      if (attempt < 2) retryTimer = setTimeout(() => loadCurrentFrame(attempt + 1), 350 * (attempt + 1));
+      else feedback("当前视角图像未能载入");
+    }
+  } finally {
+    framePending = false;
+    // A drag or paint change during the download queues only the latest requested view.
+    if (request !== requestNumber) loadCurrentFrame();
+  }
 }
 $$("[data-view]").forEach(b => b.addEventListener("click", () => displayFrame(Number(b.dataset.view))));
+function paintLabel() {
+  const input = paints.get(state.paint);
+  const label = input.labels[0];
+  input.checked = true;
+  $("#paint-name").textContent = label.textContent.trim();
+  paintPicker.style.setProperty("--swatch",label.style.getPropertyValue("--swatch"));
+  $("summary",paintPicker).setAttribute("aria-label","选择车身颜色，当前为" + label.textContent.trim());
+}
+paintPicker.addEventListener("change", event => {
+  if (!paints.has(event.target.value)) return;
+  update({paint:event.target.value});
+  paintLabel();
+  displayFrame(frame);
+});
+paintPicker.addEventListener("click", event => {
+  if (event.detail && event.target.closest("label") &&
+      matchMedia("(max-width: 760px), (max-height: 560px)").matches) {
+    // Let the label activate its native radio before returning the compact screen to the car.
+    requestAnimationFrame(() => { paintPicker.open = false; });
+  }
+});
+document.addEventListener("pointerdown", event => {
+  if (paintPicker.open && !paintPicker.contains(event.target)) paintPicker.open = false;
+});
+paintPicker.addEventListener("focusout", event => {
+  if (event.relatedTarget && !paintPicker.contains(event.relatedTarget)) paintPicker.open = false;
+});
+paintPicker.addEventListener("keydown", event => {
+  if (event.key === "Escape" && paintPicker.open) {
+    event.preventDefault();
+    paintPicker.open = false;
+    $("summary",paintPicker).focus();
+  }
+});
 let drag = null;
 table.addEventListener("pointerdown", e => {
   if (!e.isPrimary || e.button !== 0) return;
@@ -240,4 +312,6 @@ function setClock() {
   $("#clock").dateTime = now.toISOString();
 }
 setClock(); setInterval(setClock,12000);
-paintControls(); displayFrame(0); redraw();
+paintLabel(); paintControls();
+displayFrame(new URLSearchParams(location.search).get("view") === "rear" ? 13 : 0);
+redraw();

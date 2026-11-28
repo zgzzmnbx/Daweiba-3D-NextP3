@@ -7,6 +7,8 @@ import bpy
 from mathutils import Vector
 
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'model'))
+from finishes import DEFAULT, MATERIAL, PAINTS, apply_paint, enable_variants
 FRAME_COUNT=36
 
 
@@ -55,12 +57,11 @@ def pose(scene,frame):
 
 
 def lighting(on):
-    for name,strength,dark in (("17 · DRL | daylight",4.0,(.13,.16,.18)),
-                               ("18 · Matrix elements",1.5,(.09,.10,.11)),
-                               ("19 · Tail light | ruby",3.0,(.16,.011,.016))):
+    for name,strength,bright,dark in (("17 · DRL | daylight",4.0,(.77,.88,1.0),(.13,.16,.18)),
+                                      ("18 · Matrix elements",1.5,(.49,.64,.79),(.09,.10,.11)),
+                                      ("19 · Tail light | ruby",1.85,(.86,.006,.009),(.16,.007,.012))):
         shader=bpy.data.materials[name].node_tree.nodes['Principled BSDF']
-        if not on:
-            shader.inputs["Base Color"].default_value=(*dark,1)
+        shader.inputs["Base Color"].default_value=(*(bright if on else dark),1)
         shader.inputs["Emission Strength"].default_value=strength if on else 0
 
 
@@ -69,12 +70,15 @@ def main(args):
     opts.add_argument('--orbit',action='store_true')
     opts.add_argument('--angles',default='0,4,9')
     opts.add_argument('--off',action='store_true')
+    opts.add_argument('--paint',choices=PAINTS,default=DEFAULT)
+    opts.add_argument('--all-paints',action='store_true',help="Render every paint in both lighting states")
     opts.add_argument('--quick',action='store_true')
     opts.add_argument('--export',action='store_true')
     opts.add_argument('--pack-display',action='store_true')
     ns=opts.parse_args(args)
     scene=bpy.context.scene
     if ns.pack_display:
+        enable_variants()
         sys.path.insert(0,str(ROOT/'model'))
         from build import add_reference,apply_screen
         add_reference()
@@ -83,6 +87,7 @@ def main(args):
         bpy.ops.wm.save_as_mainfile(filepath=bpy.data.filepath,compress=True)
         return
     if ns.export:
+        enable_variants()
         for key in ('02 · Solar glazing | smoke','03 · Side glazing | smoked graphite',
                     '04 · Panoramic roof | dark blue'):
             tree=bpy.data.materials[key].node_tree
@@ -103,15 +108,20 @@ def main(args):
         scene.cycles.samples=9
     else:
         scene.cycles.samples=22
-    folder=ROOT/'Codex-Temp'/('proof' if ns.quick else 'turntable')/('off' if ns.off else 'on')
-    folder.mkdir(parents=True,exist_ok=True)
+    scene.render.use_persistent_data=True
+    base=ROOT/'Codex-Temp'/('paint-proof' if ns.quick else 'paint-turntable')
     frames=range(FRAME_COUNT) if ns.orbit else [int(n) for n in ns.angles.split(',')]
-    lighting(not ns.off)
-    for i in frames:
-        pose(scene,i)
-        scene.render.filepath=str(folder/f'{i:02d}.png')
-        bpy.ops.render.render(write_still=True)
-        print("Rendered",i,flush=True)
+    for paint_key in (PAINTS if ns.all_paints else [ns.paint]):
+        apply_paint(bpy.data.materials[MATERIAL],paint_key)
+        for lights in ((True,False) if ns.all_paints else [not ns.off]):
+            lighting(lights)
+            folder=base/paint_key/('on' if lights else 'off')
+            folder.mkdir(parents=True,exist_ok=True)
+            for i in frames:
+                pose(scene,i)
+                scene.render.filepath=str(folder/f'{i:02d}.png')
+                bpy.ops.render.render(write_still=True)
+                print("Rendered",paint_key,folder.name,i,flush=True)
 
 
 if __name__=='__main__':

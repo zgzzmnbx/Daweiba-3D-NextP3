@@ -14,7 +14,7 @@ CROWN = [(FRONT,.663),(-2.30,.744),(-1.78,.842),(-1.28,.894),(-.84,.924),
          (.42,.951),(1.35,1.003),(1.95,1.023),(2.25,.984),(REAR,.931)]
 CANOPY = [(-1.09,.916),(-.90,1.014),(-.61,1.166),(-.34,1.281),
           (-.08,1.365),(.19,1.411),(.43,1.4238),(.68,1.417),(.91,1.392),
-          (1.18,1.331),(1.49,1.241),(1.74,1.161),(2.03,1.069),(2.31,.979)]
+          (1.18,1.331),(1.49,1.241),(1.74,1.161),(2.03,1.069),(2.19,1.012),(2.31,.961)]
 GLASS_BASE = [(-1.09,.812),(-.72,.852),(-.20,.865),(.55,.875),(1.09,.854),
               (1.65,.820),(2.31,.718)]
 # Upper and lower outlines digitized against the factory broadside photograph.
@@ -49,7 +49,10 @@ def end_bias(x, t, u=0):
         relief=spline([(0,0),(.12,.008),(.23,.012),(.49,.028),(.58,.043),
                        (.65,.132),(.85,.155),(1,.018)],u)
         return front*(.01150+.285*abs(t)**2.8+relief*(1-.68*abs(t)**3)+.195*u**1.5*abs(t)**4)
-    return -rear*(.01452+.235*abs(t)**3 + .17*u*(.30+.70*t*t)+.035*sin(pi*u)**4*(1-t*t))
+    # Section through the spoiler well, hatch skin, bumper ledge and low diffuser.
+    setback=spline([(0,.046),(.17,.036),(.26,.038),(.48,.065),(.62,.099),
+                    (.67,.081),(.705,.054),(.77,.056),(.91,.073),(1,.116)],u)
+    return -rear*(setback+.192*abs(t)**3.6+.172*u*abs(t)**3)
 
 
 def deck_z(x,t):
@@ -60,6 +63,7 @@ def deck_z(x,t):
     roll-=.071*exp(-((x-AXLES[0])/.54)**4)+.023*exp(-((x-AXLES[1])/.54)**4)
     z=(lerp(spline(CROWN,x),belt(x),t*t) + .022*sin(pi*t)**2
        + .041*exp(-((t-.78)/.165)**2)*(1-t**7) - roll*t**12)
+    z=lerp(z,spline(CROWN,x)+.006*t*t-.023*t**8,min(1,max(0,(x-2.07)/.39))**2)
     return lerp(z,.663-.008*t*t,max(0,1-(x-FRONT)/.39)**2)
 
 
@@ -81,6 +85,11 @@ def end_point(x,t,u,offset=0):
     sign = -1 if x<0 else 1
     _, shell_y, _ = side(x,u,1)
     return (x+end_bias(x,t,u)+sign*offset,shell_y*t,lerp(deck_z(x,t),bottom(x),u))
+
+
+def rear_at(t,z,offset=0):
+    top = deck_z(REAR,t)
+    return end_point(REAR,t,(top-z)/(top-bottom(REAR)),offset)
 
 
 def canopy(x,t,offset=0):
@@ -107,6 +116,73 @@ def side_limits(x):
             else: hi=mid
         return (lo+hi)/2
     return at_height(spline(SIDE_UPPER,x)),at_height(spline(SIDE_LOWER,x))
+
+
+def build_nose(groups,m):
+    body, trim, lamps = [groups[k] for k in ('body','trim','lights')]
+    face=patch("Front | bumper",lambda a,u: end_point(FRONT,2*a-1,u),100,48,m['paint'],body)
+    face.data.materials.append(m['trim'])
+    for p in face.data.polygons:
+        i,j=divmod(p.index,48)
+        t=abs(2*(i+.5)/100-1)
+        u=(j+.5)/48
+        if u>.568 and t<.91:
+            p.material_index=1
+    def lower(a,v):
+        t=lerp(-1,1,a)
+        return end_point(FRONT,t,lerp(.88-.10*(1-abs(t))**2,1,v),.004)
+    patch("Front | lower blade",lower,76,6,m['trim'],trim)
+    for s in (-1,1):
+        # Dark blade turns down around each end of the full-width light signature.
+        def blade(a,v):
+            u=lerp(.012,.965,a)
+            center=.956-.123*(u**1.25)
+            span=.020+.054*u*u
+            return end_point(FRONT,s*(center+lerp(-span,span,v)),u,.004)
+        patch("Front | corner blade",blade,56,8,m['trim'],trim,s>0)
+    def band(a,v):
+        t=lerp(-.965,.965,a)
+        u=.116+.041*(1-t*t)
+        return end_point(FRONT,t,u+(v-.5)*.124,.007)
+    patch("Front | full-width lamp housing",band,120,6,m['lampglass'],lamps)
+    def light(a):
+        t=lerp(-.956,.956,a)
+        return end_point(FRONT,t,.060+.041*(1-t*t),.012)
+    line("Front | light signature",points(light,132),.0065,
+         m['drl'],lamps)
+    for s in (-1,1):
+        def return_led(a):
+            t=.956-.095*a**1.25
+            return end_point(FRONT,s*t,.005+.69*a,.013)
+        line("Front | lamp return",points(return_led,21),.004,
+             m['drl'],lamps)
+    def recess(a,v):
+        span=lerp(.91,.86,v)
+        t=lerp(-span,span,a)
+        top=.565+.025*(abs(t)/span)**2
+        return end_point(FRONT,t,lerp(top,.977,v),.006)
+    patch("Front | recessed valance",recess,90,12,m['trim'],trim)
+    for j in range(-8,9):
+        t=j*.068
+        p=end_point(FRONT,t,.84,.019)
+        box("Front | grille divider",(p[0],p[1],.312),(.021,.010,.104),m['trim'],trim,.003)
+    line("Front | lower lip",points(lambda a:end_point(FRONT,(2*a-1)*.967,.982,.012),90),
+         .011,m['blackchrome'],trim)
+    for s in (-1,1):
+        def vane(a,v):
+            outer=lerp(.904,.838,v)
+            inner=lerp(.747,.432,v)
+            t=s*lerp(inner,outer,a)
+            return end_point(FRONT,t,lerp(.60,.966,v),.011+.051*sin(pi*a)*sin(pi*v))
+        patch("Front | sculpted air curtain",vane,18,22,m['blackchrome'],trim,s<0)
+        for j in range(6):
+            t=s*(.609+j*.053)
+            def optic(a,v):
+                ty=t+s*(a-.5)*.033
+                mid=.154+.041*(1-ty*ty)
+                return end_point(FRONT,ty,mid+(v-.5)*.045,.012+.002*sin(pi*a))
+            patch("Front | matrix optic",optic,8,6,m['mirror'],lamps,s<0)
+            line("Front | matrix core",points(lambda a,j=j:optic(a,.52),10),.0033,m['lowbeam'],lamps)
 
 
 def build(groups, m):
@@ -200,7 +276,7 @@ def build(groups, m):
             m['alloy'],trim,.002)
         def lower_quarter(a,v):
             xp=lerp(1.918,REAR,a)
-            h=lerp(1-.31*a**.7,1,v)
+            h=lerp(1-.20*a**.85,1,v)
             px,py,pz=side(xp,h,s)
             return px,py+s*.003,pz
         patch(label+" | rear bumper return",lower_quarter,38,9,m['trim'],trim,s<0)
@@ -221,71 +297,9 @@ def build(groups, m):
               s*(1.007+.079*v*cos(2*pi*a)),.999+.041*v*sin(2*pi*a)),
               64,8,m['mirror'],trim,s>0)
 
-    for x,name in ((FRONT,"Front"),(REAR,"Rear")):
-        face=patch(name+" | bumper",lambda a,u: end_point(x,2*a-1,u),100,48,m['paint'],body,x>0)
-        face.data.materials.append(m['trim'])
-        for p in face.data.polygons:
-            i,j=divmod(p.index,48)
-            t=abs(2*(i+.5)/100-1)
-            u=(j+.5)/48
-            if x<0 and u>.568 and t<.91 or x>0 and u>.66 and t<.91:
-                p.material_index=1
-        def lower(a,v):
-            t=lerp(-1,1,a)
-            return end_point(x,t,lerp(.88-.10*(1-abs(t))**2,1,v),.004)
-        patch(name+" | lower blade",lower,76,6,m['trim'],trim,x>0)
-        for s in (-1,1):
-            # Dark blade turns down around each end of the full-width light signature.
-            def blade(a,v):
-                u=lerp(.012,.965,a)
-                center=.956-.123*(u**1.25) if x<0 else .942+.024*u
-                span=.020+.054*u*u
-                return end_point(x,s*(center+lerp(-span,span,v)),u,.004)
-            patch(name+" | corner blade",blade,56,8,m['trim'],trim,(s>0)==(x<0))
-        def band(a,v):
-            t=lerp(-.965,.965,a)
-            u=.116+.041*(1-t*t)
-            return end_point(x,t,u+(v-.5)*.124,.007)
-        patch(name+" | full-width lamp housing",band,120,6,m['lampglass'],lamps,x>0)
-        def light(a):
-            t=lerp(-.956,.956,a)
-            return end_point(x,t,.060+.041*(1-t*t),.012)
-        line(name+" | light signature",points(light,132),.0065 if x<0 else .008,
-             m['drl'] if x<0 else m['tail'],lamps)
-        for s in (-1,1):
-            def return_led(a):
-                t=.956-.095*a**1.25 if x<0 else .944+.023*a
-                return end_point(x,s*t,.005+.69*a,.013)
-            line(name+" | lamp return",points(return_led,21),.004,
-                 m['drl'] if x<0 else m['tail'],lamps)
-        def recess(a,v):
-            span=lerp(.91,.86,v) if x<0 else .89
-            t=lerp(-span,span,a)
-            top=.565+.025*(abs(t)/span)**2 if x<0 else .62-.15*(abs(t)/span)**2
-            return end_point(x,t,lerp(top,.977,v),.006)
-        patch(name+" | recessed valance",recess,90,12,m['trim'],trim,x>0)
-        if x<0:
-            for j in range(-8,9):
-                t=j*.068
-                p=end_point(x,t,.84,.019)
-                box("Front | grille divider",(p[0],p[1],.312),(.021,.010,.104),m['trim'],trim,.003)
-            line("Front | lower lip",points(lambda a:end_point(x,(2*a-1)*.967,.982,.012),90),
-                 .011,m['blackchrome'],trim)
-            for s in (-1,1):
-                def vane(a,v):
-                    outer=lerp(.904,.838,v)
-                    inner=lerp(.747,.432,v)
-                    t=s*lerp(inner,outer,a)
-                    return end_point(x,t,lerp(.60,.966,v),.011+.051*sin(pi*a)*sin(pi*v))
-                patch("Front | sculpted air curtain",vane,18,22,m['blackchrome'],trim,s<0)
-                for j in range(6):
-                    t=s*(.609+j*.053)
-                    def optic(a,v):
-                        ty=t+s*(a-.5)*.033
-                        mid=.154+.041*(1-ty*ty)
-                        return end_point(x,ty,mid+(v-.5)*.045,.012+.002*sin(pi*a))
-                    patch("Front | matrix optic",optic,8,6,m['mirror'],lamps,s<0)
-                    line("Front | matrix core",points(lambda a,j=j:optic(a,.52),10),.0033,m['lowbeam'],lamps)
+    from rear import build_rear
+    build_rear(groups,m)
+    build_nose(groups,m)
     # Narrow hood channels fade into the cowl, as on the E29.
     for s in (-1,1):
         def bonnet(a,v=.5):
@@ -301,11 +315,6 @@ def build(groups, m):
         p=deck(-2.305+.052*t*t,t)
         return p[0],p[1],p[2]+.001
     line("Hood | transverse shut line",points(hood_joint),.0022,m['gap'],trim)
-    def spoiler(a):
-        t=lerp(-.914,.914,a)
-        p=deck(2.317+.071*(1-t*t),t)
-        return p[0],p[1],p[2]+.002
-    line("Hatch | retractable spoiler joint",points(spoiler),.003,m['gap'],trim)
     # Four inset silver blades make up the nose emblem; all are editable geometry.
     def emblem_vertex(x,y):
         px,py,pz=deck(x,y/width(x))
@@ -323,7 +332,7 @@ def build(groups, m):
         return requested
     panes=[("Windshield",-1.082,-.31,lambda t:glass_edge(lerp(-1.082,-.31,t),lerp(.971,.755,t),.042),m['glass']),
            ("Panoramic glass roof",-.245,.925,lambda t:glass_edge(lerp(-.245,.925,t),.756,.073),m['roofglass']),
-           ("Hatch glass",.941,2.277,lambda t:glass_edge(lerp(.941,2.277,t),lerp(.744,.924,t),.076),m['glass'])]
+           ("Hatch glass",.941,2.192,lambda t:glass_edge(lerp(.941,2.192,t),lerp(.744,.914,t),.076),m['glass'])]
     # Build the painted frame around real apertures so that the cockpit stays accessible.
     side_start,side_end=SIDE_UPPER[0][0],SIDE_UPPER[-1][0]
     cuts=sorted({-1.09,2.31,side_start,side_end,*[p[j] for p in panes for j in (1,2)]})

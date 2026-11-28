@@ -1,10 +1,12 @@
-"""Convert the two Blender turntables to local WebP assets. Requires Pillow."""
+"""Encode Blender paint and lighting turntables. Requires Pillow."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from finishes import PAINTS
 
 ROOT = Path(__file__).resolve().parents[1]
-source = ROOT / "Codex-Temp" / "turntable"
-destination = ROOT / "cockpit" / "assets" / "orbit"
+source = ROOT / "Codex-Temp" / "paint-turntable"
 
 
 def soften_shadow_edges(frame):
@@ -31,12 +33,28 @@ def soften_shadow_edges(frame):
     frame.putalpha(Image.composite(ImageChops.multiply(alpha,edge),alpha,shadows))
 
 
+def encode(job):
+    original, target = job
+    with Image.open(original) as frame:
+        soften_shadow_edges(frame)
+        frame.save(target.with_suffix('.tmp'), 'WEBP', quality=92, method=5)
+    target.with_suffix('.tmp').replace(target)
+
+
 if __name__ == "__main__":
-    for lights in ("on", "off"):
-        folder = destination / lights
-        folder.mkdir(parents=True, exist_ok=True)
-        for i in range(36):
-            name = f"{i:02d}"
-            with Image.open(source / lights / (name + ".png")) as frame:
-                soften_shadow_edges(frame)
-                frame.save(folder / (name + ".webp"), quality=92, method=5)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--paint", choices=PAINTS)
+    parser.add_argument("--output", type=Path, default=ROOT / "cockpit/assets/orbit")
+    args = parser.parse_args()
+    for paint in ([args.paint] if args.paint else PAINTS):
+        jobs=[]
+        for lights in ("on", "off"):
+            # Preserve the published silver frame paths used by the first cockpit release.
+            folder = (args.output if paint=="silver" else args.output/paint) / lights
+            folder.mkdir(parents=True, exist_ok=True)
+            for i in range(36):
+                name = f"{i:02d}"
+                jobs.append((source/paint/lights/(name+".png"), folder/(name+".webp")))
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            list(workers.map(encode,jobs))
+        print("Packed",paint,len(jobs),flush=True)

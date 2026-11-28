@@ -60,8 +60,29 @@ main { height: calc(100vh - clamp(66px, 8.5vh, 92px)); min-height: 512px; paddin
 .vehicle-heading h1 { margin: 0; font-size: clamp(33px, 3.05vw, 62px); font-weight: 510; letter-spacing: -.075em; line-height: 1.12 }
 .vehicle-heading h1 em { font-weight: 550; letter-spacing: -.07em; font-size: 1.09em; margin-left: .045em }
 .variant { margin: 10px 0 0; gap: 9px; color: #b5b5c0; font-size: clamp(13px, 1.05vw, 19px); letter-spacing: .005em }
-.paint-chip { display: inline-block; width: 13px; height: 13px; border-radius: 50%; background: linear-gradient(145deg, #f0f0f5, #555962); border: 1px solid #bdc0cb }
-.variant span { height: 3px; width: 3px; border-radius: 50%; background: #747580; margin: 0 2px }
+.variant-divider { height: 3px; width: 3px; border-radius: 50%; background: #747580 }
+.paint-picker { pointer-events: auto; position: relative; --swatch: #32646b }
+.paint-picker summary { display: flex; align-items: center; gap: 7px; list-style: none; min-height: 38px; padding: 0 9px; margin: -5px 0 -5px -2px; border: 1px solid #50525c; border-radius: 8px; background: #1d1f26; color: #e2e2e8; cursor: pointer; touch-action: manipulation }
+.paint-picker summary::-webkit-details-marker { display: none }
+.paint-picker summary b { font-weight: 500 }
+.paint-picker summary svg { width: 12px; height: 12px; transform: rotate(90deg); color: #abaeba }
+.paint-picker[open] summary svg { transform: rotate(-90deg) }
+.paint-picker summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+.paint-chip, .paint-palette label i { display: inline-block; border-radius: 50%; background: linear-gradient(145deg,#ffffff70,transparent 42%,#0005 81%),var(--swatch); box-shadow: inset 0 0 0 1px #fff3 }
+.paint-chip { width: 16px; height: 16px }
+.paint-palette { display: grid; position: absolute; top: calc(100% + 11px); left: -2px; grid-template-columns: repeat(4,minmax(0,1fr)); width: min(294px,calc(100vw - 70px)); margin: 0; padding: 7px; border: 1px solid #52535f; border-radius: 12px; background: #202128; box-shadow: 0 9px 32px #0006 }
+.paint-palette legend, .paint-palette input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap }
+.paint-palette label { display: grid; place-items: center; align-content: center; gap: 5px; min-height: 53px; padding: 3px 0; border-radius: 7px; cursor: pointer; touch-action: manipulation; color: #c3c3ce; font-size: 12px; white-space: nowrap }
+.paint-palette label i { width: 24px; height: 24px }
+.paint-palette label.matte i { background: linear-gradient(145deg,#c0c5cd,#888e97) }
+.paint-palette input:checked + i { outline: 2px solid #e7e7ee; outline-offset: 2px }
+.paint-palette label:focus-within { outline: 2px solid var(--accent); outline-offset: -2px }
+.paint-palette label:hover { background-color: #34353f }
+@media (pointer:coarse) { .paint-picker summary { min-height: 44px } }
+@media (max-width: 490px) {
+  .viewbar .drag-hint { font-size: 0; gap: 0 }
+  .viewbar .views button { min-width: 46px; padding-inline: 7px }
+}
 .gear { gap: 7px; color: #c6c6d0; padding: 6px 9px; border-radius: 7px; border: 1px solid #464650; background: #1d1e2480; font-size: clamp(12px, .88vw, 17px); line-height: 1.2 }
 .gear b { display: grid; place-items: center; width: 17px; height: 17px; font-size: 12px; border: 1px solid #a7a8b5; border-radius: 4px }
 .turntable { position: absolute; inset: 17% 0 9%; display: grid; align-items:center; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none }
