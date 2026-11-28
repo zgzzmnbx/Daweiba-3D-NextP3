@@ -1,0 +1,118 @@
+"""Render a consistent, transparent turntable from the saved editable scene."""
+import argparse
+from math import cos, radians, sin
+from pathlib import Path
+import sys
+import bpy
+from mathutils import Vector
+
+ROOT=Path(__file__).resolve().parents[1]
+FRAME_COUNT=36
+
+
+def configure(scene):
+    scene.render.engine='CYCLES'
+    scene.cycles.samples=24
+    scene.cycles.use_denoising=True
+    scene.cycles.max_bounces=6
+    scene.cycles.transparent_max_bounces=4
+    scene.render.film_transparent=True
+    scene.render.resolution_percentage=100
+    scene.render.image_settings.file_format='PNG'
+    scene.render.image_settings.color_mode='RGBA'
+    scene.render.image_settings.color_depth='8'
+    scene.view_settings.view_transform='AgX'
+    scene.view_settings.exposure=0
+
+
+def enable_gpu(scene):
+    prefs=bpy.context.preferences.addons['cycles'].preferences
+    for backend in ('OPTIX','CUDA','HIP','METAL','ONEAPI'):
+        try:
+            prefs.compute_device_type=backend
+            prefs.refresh_devices()
+            available=[d for d in prefs.devices if d.type==backend]
+            if available:
+                for device in prefs.devices:
+                    device.use=(device.type==backend)
+                scene.cycles.device='GPU'
+                print("Render device:",backend,available[0].name,flush=True)
+                return
+        except (RuntimeError,TypeError):
+            continue
+    scene.cycles.device='CPU'
+
+
+def pose(scene,frame):
+    angle=radians(-40+frame*360/FRAME_COUNT)
+    target=Vector((-.07,0,.69))
+    camera=scene.camera
+    camera.location=target+Vector((8.8*sin(angle),-8.8*cos(angle),.97))
+    camera.rotation_euler=(target-camera.location).to_track_quat('-Z','Y').to_euler()
+    camera.data.type='PERSP'
+    camera.data.lens=55
+    camera.data.clip_start=.05
+
+
+def lighting(on):
+    for name,strength,dark in (("17 · DRL | daylight",4.0,(.13,.16,.18)),
+                               ("18 · Matrix elements",1.5,(.09,.10,.11)),
+                               ("19 · Tail light | ruby",3.0,(.16,.011,.016))):
+        shader=bpy.data.materials[name].node_tree.nodes['Principled BSDF']
+        if not on:
+            shader.inputs["Base Color"].default_value=(*dark,1)
+        shader.inputs["Emission Strength"].default_value=strength if on else 0
+
+
+def main(args):
+    opts=argparse.ArgumentParser()
+    opts.add_argument('--orbit',action='store_true')
+    opts.add_argument('--angles',default='0,4,9')
+    opts.add_argument('--off',action='store_true')
+    opts.add_argument('--quick',action='store_true')
+    opts.add_argument('--export',action='store_true')
+    opts.add_argument('--pack-display',action='store_true')
+    ns=opts.parse_args(args)
+    scene=bpy.context.scene
+    if ns.pack_display:
+        sys.path.insert(0,str(ROOT/'model'))
+        from build import add_reference,apply_screen
+        add_reference()
+        apply_screen(ROOT/'cockpit'/'preview.png')
+        bpy.context.preferences.filepaths.save_version=0
+        bpy.ops.wm.save_as_mainfile(filepath=bpy.data.filepath,compress=True)
+        return
+    if ns.export:
+        for key in ('02 · Solar glazing | smoke','03 · Side glazing | smoked graphite',
+                    '04 · Panoramic roof | dark blue'):
+            tree=bpy.data.materials[key].node_tree
+            tree.links.new(tree.nodes['Principled BSDF'].outputs[0],tree.nodes['Material Output'].inputs[0])
+        bpy.ops.object.select_all(action='DESELECT')
+        for obj in bpy.data.collections['P7 · E29'].all_objects:
+            obj.select_set(True)
+        bpy.ops.export_scene.gltf(filepath=str(ROOT/'model'/'P7-E29.glb'),
+            use_selection=True,export_format='GLB',export_apply=True,
+            export_yup=True,export_cameras=False,export_lights=False)
+        return
+    configure(scene)
+    enable_gpu(scene)
+    scene.render.resolution_x=1120
+    scene.render.resolution_y=510
+    if ns.quick:
+        scene.render.resolution_percentage=65
+        scene.cycles.samples=9
+    else:
+        scene.cycles.samples=22
+    folder=ROOT/'Codex-Temp'/('proof' if ns.quick else 'turntable')/('off' if ns.off else 'on')
+    folder.mkdir(parents=True,exist_ok=True)
+    frames=range(FRAME_COUNT) if ns.orbit else [int(n) for n in ns.angles.split(',')]
+    lighting(not ns.off)
+    for i in frames:
+        pose(scene,i)
+        scene.render.filepath=str(folder/f'{i:02d}.png')
+        bpy.ops.render.render(write_still=True)
+        print("Rendered",i,flush=True)
+
+
+if __name__=='__main__':
+    main(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])

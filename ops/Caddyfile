@@ -1,0 +1,13 @@
+{
+	admin off
+	auto_https off
+}
+
+http://:1244 {
+	header X-Content-Type-Options nosniff
+	reverse_proxy 100.89.168.97:18766 {
+		transport http {
+			dial_timeout 4s
+		}
+	}
+}

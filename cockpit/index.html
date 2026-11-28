@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101115">
+  <title>小鹏 P7 · 智能座舱</title>
+  <link rel="stylesheet" href="cockpit.css">
+  <script src="cockpit.js" defer></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <symbol id="i-mark" viewBox="0 0 40 28"><path fill="currentColor" stroke="none" d="M1 2.1 12 5.5l7.2 7.4-6.7-2.2zm38 0L28 5.5l-7.2 7.4 6.7-2.2zM2.5 26l9.7-4.4 7-7.7-6.5 2.5zM37.5 26l-9.7-4.4-7-7.7 6.5 2.5z"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13.8 2.8-8 10h5.6l-1.1 8.4 8-11H13z"/></symbol>
+    <symbol id="i-trip" viewBox="0 0 24 24"><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="6.5" r="2.5"/><path d="M8 17.5h6.5a3.2 3.2 0 0 0 0-6.4h-5a2.3 2.3 0 0 1 0-4.6h6.4"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 7.8-1.3M12 15v2"/></symbol>
+    <symbol id="i-light" viewBox="0 0 24 24"><path d="M12.3 5.5c4.6-.2 8 2.2 8.2 6.2.2 4.3-3.3 6.9-8.2 6.8-2.3-3.4-2.3-9.2 0-13zM7.4 7.5l-4.5 1M6.8 11.5l-4.3.9m4.8 2.9-4.4 1.1"/></symbol>
+    <symbol id="i-fan" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M10.1 9.5C7.6 7 8.4 3.7 11 3c2.3-.6 4.3.5 4.4 2.1.1 2-2.3 2.1-2.1 4.2m1.7 1.8c3.4-.9 6 1.3 5.2 4-.6 2.3-2.6 3.5-4 2.8-1.8-.9-.7-3.1-2.7-3.9m-2.4.6c-.8 3.5-3.9 4.5-5.8 2.5-1.7-1.7-1.7-4-.3-4.9 1.6-1.1 3.1.8 4.6-.4"/></symbol>
+    <symbol id="i-drive" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M4 11c2.3-1.5 5-2 8-2s5.8.6 8 2m-15.6 2c3.6 0 5.6 2.8 6 6.9m9.2-6.9c-3.6 0-5.6 2.8-6 6.9"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="i-orbit" viewBox="0 0 24 24"><path d="M3.3 13.6c-1.5-2.1 1.8-4.7 7.2-5.9 5.4-1.1 10-.4 10.4 1.7s-3.6 4.7-9 5.8c-2.1.4-4.1.5-5.9.3m2.7-2.2L6 15.6l2.3 2.5"/><circle cx="12" cy="11.6" r="1.25" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4m6 0h4a1 1 0 0 1 1 1v4m0 6v4a1 1 0 0 1-1 1h-4m-6 0H5a1 1 0 0 1-1-1v-4"/></symbol>
+    <symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 3v6H3m18 0h-6V3M3 15h6v6m6 0v-6h6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14m-7-7h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+  </defs>
+</svg>
+
+<div class="shell">
+  <header class="topbar">
+    <div class="brand"><svg class="brand-mark" aria-hidden="true"><use href="#i-mark"/></svg><b>XPENG</b><span class="divider"></span><span class="app-name">智能座舱</span></div>
+    <div class="system"><span class="demo"><i></i>离线演示</span><span class="divider"></span><time id="clock">--:--</time><button class="icon-button" id="fullscreen" aria-label="进入全屏" title="进入全屏"><svg><use href="#i-full"/></svg></button></div>
+  </header>
+
+  <main>
+    <div class="overview">
+      <section class="studio" aria-labelledby="vehicle-title">
+        <div class="stage-wash"></div><div class="stage-floor"></div>
+        <div class="vehicle-heading">
+          <div><h1 id="vehicle-title">小鹏 <em>P7</em></h1><p class="variant"><i class="paint-chip"></i>新月银<span></span>820 超长续航版</p></div>
+          <span class="gear"><b>P</b>驻车</span>
+        </div>
+        <div class="turntable" id="turntable" tabindex="0" role="slider" aria-label="车身环视角度" aria-valuemin="0" aria-valuemax="350" aria-valuenow="0" aria-valuetext="前侧视角，0 度">
+          <img id="car" src="assets/orbit/on/00.webp" alt="新月银小鹏 P7 的 Blender 模型，前侧视角" draggable="false">
+        </div>
+        <div class="viewbar">
+          <span class="drag-hint"><svg><use href="#i-orbit"/></svg>拖动环视</span>
+          <div class="views" role="group" aria-label="预设视角">
+            <button data-view="0" aria-pressed="true">前侧</button><button data-view="4" aria-pressed="false">侧面</button><button data-view="9" aria-pressed="false">后侧</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="telemetry">
+        <button class="data-card range-card" data-panel="energy" aria-label="续航里程与充电设置">
+          <span class="card-title"><span class="head-icon"><svg><use href="#i-bolt"/></svg></span><span>剩余续航</span><svg class="chevron"><use href="#i-next"/></svg></span>
+          <span class="range-number"><strong id="range">672</strong><span>km</span><small>CLTC</small></span>
+          <span class="battery-meter" id="battery-meter" aria-hidden="true"></span>
+          <span class="range-meta"><span>电量 <b>82%</b></span><span>充电上限 <b id="limit-label">90%</b></span></span>
+        </button>
+        <button class="data-card trip-card" data-panel="trip" aria-label="查看最近行程详情">
+          <span class="card-title"><span class="head-icon neutral"><svg><use href="#i-trip"/></svg></span><span>最近行程</span><svg class="chevron"><use href="#i-next"/></svg></span>
+          <span class="trip-metrics"><span><strong>28.6</strong><small>km</small></span><span class="metric-sep"></span><span><strong>42</strong><small>min</small></span></span>
+          <span class="chart-wrap"><canvas id="trip-chart" role="img" aria-label="最近行程示例能耗曲线，平均每百公里 13.2 千瓦时"></canvas></span>
+          <span class="trip-meta"><span><i></i>平均能耗</span><b>13.2 <small>kWh/100km</small></b></span>
+        </button>
+      </div>
+    </div>
+
+    <section class="controls" aria-labelledby="control-title">
+      <h2 id="control-title">快捷控制</h2>
+      <div class="control-grid">
+        <button class="control" id="lock" aria-pressed="true"><span class="control-icon"><svg><use href="#i-lock"/></svg></span><span class="control-text"><b>中央门锁</b><small id="lock-label">已锁定</small></span><span class="switch" aria-hidden="true"></span></button>
+        <button class="control" id="lights" aria-pressed="true"><span class="control-icon"><svg><use href="#i-light"/></svg></span><span class="control-text"><b>位置灯</b><small id="light-label">已点亮</small></span><span class="switch" aria-hidden="true"></span></button>
+        <button class="control" data-panel="climate"><span class="control-icon"><svg><use href="#i-fan"/></svg></span><span class="control-text"><b>座舱空调</b><small id="climate-label">22.0 °C · 自动</small></span><svg class="chevron"><use href="#i-next"/></svg></button>
+        <button class="control" data-panel="mode"><span class="control-icon"><svg><use href="#i-drive"/></svg></span><span class="control-text"><b>驾驶模式</b><small id="mode-label">标准</small></span><svg class="chevron"><use href="#i-next"/></svg></button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="panel" aria-labelledby="panel-title" closedby="any">
+  <div class="panel-head"><h1 id="panel-title"></h1><form method="dialog"><button class="icon-button" aria-label="关闭面板" autofocus><svg><use href="#i-close"/></svg></button></form></div>
+  <div id="panel-body"></div>
+</dialog>
+<div id="feedback" class="feedback" role="status" aria-live="polite"></div>
+</body>
+</html>
