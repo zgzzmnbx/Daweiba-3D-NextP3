@@ -44,6 +44,7 @@ def encode(job):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--paint", choices=PAINTS)
+    parser.add_argument("--source", type=Path, default=source)
     parser.add_argument("--output", type=Path, default=ROOT / "cockpit/assets/orbit")
     args = parser.parse_args()
     for paint in ([args.paint] if args.paint else PAINTS):
@@ -54,7 +55,7 @@ if __name__ == "__main__":
             folder.mkdir(parents=True, exist_ok=True)
             for i in range(36):
                 name = f"{i:02d}"
-                jobs.append((source/paint/lights/(name+".png"), folder/(name+".webp")))
+                jobs.append((args.source/paint/lights/(name+".png"), folder/(name+".webp")))
         with ThreadPoolExecutor(max_workers=4) as workers:
             list(workers.map(encode,jobs))
         print("Packed",paint,len(jobs),flush=True)

@@ -25,14 +25,14 @@ def materials():
         'roofglass':('04 · Panoramic roof | dark blue',(.012,.023,.039),.30,.210,.10),
         'trim':('05 · Satin graphite',(.014,.018,.024),.58,.270,.22),
         'gap':('06 · Panel lines and seals',(.005,.007,.010),.18,.38),
-        'rubber':('07 · Carbon black rubber',(.018,.021,.025),.04,.53),
-        'tirelip':('08 · Raised tire lettering compound',(.027,.032,.039),.09,.41),
+        'rubber':('07 · Carbon black rubber',(.009,.010,.012),.01,.55),
+        'tirelip':('08 · Raised tire lettering compound',(.015,.017,.018),.02,.46),
         'mirror':('09 · Silvered mirror',(.68,.73,.76),.98,.08),
-        'alloy':('10 · Diamond cut alloy',(.63,.69,.73),.91,.22),
-        'rimdark':('11 · Forged wheel | anthracite',(.058,.068,.085),.83,.23,.25),
-        'rotor':('12 · Grey cast iron',(.083,.09,.10),.68,.47),
+        'alloy':('10 · Diamond cut alloy',(.73,.78,.81),.76,.21),
+        'rimdark':('11 · Forged wheel | anthracite',(.011,.013,.015),.75,.235,.25),
+        'rotor':('12 · Grey cast iron',(.050,.052,.055),.69,.44),
         'brushed':('13 · Brushed steel',(.20,.214,.23),.78,.40),
-        'caliper':('14 · Ceramic ochre',(.55,.122,.027),.42,.31,.30),
+        'caliper':('14 · Performance orange',(.63,.081,.012),.47,.28,.30),
         'blackchrome':('15 · Black chrome',(.020,.025,.033),.49,.27,.15),
         'lampglass':('16 · Optical smoked lens',(.005,.009,.015),.12,.24,.10),
         'drl':('17 · DRL | daylight',(.77,.88,1.0),.13,.16,.2,4.0),
@@ -41,46 +41,50 @@ def materials():
         'badge':('20 · Brushed bright emblem',(.89,.90,.92),.79,.19,.2,.18),
         'leather':('21 · Cabin | mineral grey',(.11,.128,.15),.04,.43),
         'screen':('22 · Centre display',(.018,.021,.034),.0,.36),
-        'frit':('23 · Glazing | enamel frit',(.010,.015,.021),0,.64),
+        'frit':('23 · Glazing | enamel frit',(.0028,.0036,.0045),.03,.26),
         'ruby':('24 · Taillamp | passive ruby lens',(.143,.0035,.006),.38,.19,.45),
         'gunmetal':('25 · Tailgate | dark titanium',(.058,.065,.072),.82,.24,.18),
+        'hatchglass':('26 · Hatch privacy glazing',(.007,.013,.020),.02,.19),
     }.items()}
     apply_paint(mats['paint'],DEFAULT)
-    frit=mats['frit'].node_tree
-    enamel=frit.nodes.new('ShaderNodeEmission')
-    enamel.inputs[0].default_value=(.010,.015,.021,1)
-    frit.links.new(enamel.outputs[0],frit.nodes['Material Output'].inputs[0])
-    for key in ('glass','sideglass','roofglass'):
-        bs=mats[key].node_tree.nodes['Principled BSDF']
-        bs.inputs['Metallic'].default_value=.04
-        bs.inputs['Roughness'].default_value=.23
-        bs.inputs['Specular IOR Level'].default_value=.14
-        bs.inputs['IOR'].default_value=1.13
-        bs.inputs['Coat Weight'].default_value=0
-        bs.inputs['Transmission Weight'].default_value=0
-        bs.inputs['Alpha'].default_value=.90 if key=='roofglass' else .78
-        bs.inputs['Specular Tint'].default_value=(.12,.16,.21,1)
-        # Balance the reflection of the overhead strip with the laminated glass tint.
+    mats['rubber'].node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value=.24
+    mats['frit'].node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value=.065
+    for key,transparency in (('glass',.44),('sideglass',.31),('roofglass',.13),('hatchglass',.16)):
         tree=mats[key].node_tree
-        smoke=tree.nodes.new('ShaderNodeEmission')
-        smoke.inputs['Color'].default_value=(.007,.013,.022,1)
-        transparent=tree.nodes.new('ShaderNodeBsdfTransparent')
-        layer=tree.nodes.new('ShaderNodeMixShader')
-        layer.inputs[0].default_value=.19 if key!='roofglass' else .07
-        tree.links.new(smoke.outputs[0],layer.inputs[1])
-        tree.links.new(transparent.outputs[0],layer.inputs[2])
-        finish=tree.nodes.new('ShaderNodeMixShader')
-        finish.inputs[0].default_value=.19
-        tree.links.new(layer.outputs[0],finish.inputs[1])
-        tree.links.new(bs.outputs[0],finish.inputs[2])
-        tree.links.new(finish.outputs[0],tree.nodes.get('Material Output').inputs[0])
+        bs=tree.nodes['Principled BSDF']
+        bs.inputs['Base Color'].default_value=(.006,.010,.014,1)
+        bs.inputs['Metallic'].default_value=0
+        bs.inputs['Roughness'].default_value=.19
+        bs.inputs['Specular IOR Level'].default_value=.32
+        bs.inputs['IOR'].default_value=1.49
+        bs.inputs['Coat Weight'].default_value=0
+        # A one-sided laminate passes a tinted view of the cabin. The dielectric
+        # lobe still reflects the environment strongly at grazing angles.
+        clear=tree.nodes.new('ShaderNodeBsdfTransparent')
+        clear.inputs[0].default_value=(.57,.65,.72,1)
+        facing=tree.nodes.new('ShaderNodeLayerWeight')
+        tint=tree.nodes.new('ShaderNodeValToRGB')
+        tint.color_ramp.elements[0].color=(.003,.007,.012,1)
+        tint.color_ramp.elements[1].color=(.014,.027,.044,1)
+        tree.links.new(facing.outputs['Facing'],tint.inputs[0])
+        laminate=tree.nodes.new('ShaderNodeEmission')
+        tree.links.new(tint.outputs['Color'],laminate.inputs[0])
+        reflection=tree.nodes.new('ShaderNodeMixShader')
+        reflection.inputs[0].default_value=.15
+        tree.links.new(laminate.outputs[0],reflection.inputs[1])
+        tree.links.new(bs.outputs[0],reflection.inputs[2])
+        mix=tree.nodes.new('ShaderNodeMixShader')
+        mix.inputs[0].default_value=transparency
+        tree.links.new(reflection.outputs[0],mix.inputs[1])
+        tree.links.new(clear.outputs[0],mix.inputs[2])
+        tree.links.new(mix.outputs[0],tree.nodes['Material Output'].inputs['Surface'])
     return mats
 
 
 def plates(m,g):
     for side,name in ((-1,"Front"),(1,"Rear")):
         face=body.end_point(body.FRONT if side<0 else body.REAR,0,.72)
-        x=face[0]-.045 if side<0 else body.rear_at(0,.346,.021)[0]
+        x=face[0]-.025 if side<0 else body.rear_at(0,.346,.021)[0]
         z=face[2] if side<0 else .346
         if side<0:
             for y in (-.125,.125):
@@ -158,7 +162,40 @@ def apply_screen(path):
     bs.inputs['Emission Strength'].default_value=.8
 
 
+def add_photo_cameras():
+    name="Reference | E29 photo cameras"
+    if name in bpy.data.collections:
+        return
+    group=collection(name,bpy.context.scene.collection)
+    # Fitted to the two visible rim ellipses in each 904 x 508 factory image.
+    views=(
+        ('front-quarter',(-3.895429,5.179799,3.212417),(1.200961,-.009640,-2.493049),
+         28.972322,(-.016216,-.010036)),
+        ('rear-quarter',(7.219997,-11.180093,4.866985),(1.267339,-.012521,.577331),
+         55.548054,(-.040807,-.001197)),
+    )
+    for view,position,angles,lens,shift in views:
+        data=bpy.data.cameras.new("Factory photo | "+view)
+        data.sensor_fit='HORIZONTAL'
+        data.lens=lens
+        data.shift_x,data.shift_y=shift
+        data.display_size=.12
+        photo=bpy.data.images.load(str(HERE.parent/'reference'/(view+'.png')),check_existing=True)
+        photo.pack()
+        background=data.background_images.new()
+        background.image=photo
+        background.alpha=.45
+        background.display_depth='FRONT'
+        data.show_background_images=True
+        camera=bpy.data.objects.new("Camera | E29 "+view, data)
+        group.objects.link(camera)
+        camera.location=position
+        camera.rotation_euler=angles
+        camera["reference_pixels"]=[904,508]
+
+
 def add_reference():
+    add_photo_cameras()
     name="Reference | E29 right side"
     if bpy.data.collections.get(name):
         return
@@ -193,15 +230,36 @@ def studio(group):
     tex.image.pack()
     coords=world.node_tree.nodes.new('ShaderNodeTexCoord')
     rotation=world.node_tree.nodes.new('ShaderNodeMapping')
-    rotation.inputs['Rotation'].default_value.z=radians(63)
+    rotation.inputs['Rotation'].default_value.z=radians(40)
     world.node_tree.links.new(coords.outputs['Generated'],rotation.inputs['Vector'])
     world.node_tree.links.new(rotation.outputs['Vector'],tex.inputs['Vector'])
-    world.node_tree.links.new(tex.outputs['Color'],surface.inputs[0])
-    surface.inputs[1].default_value=.56
+    # A gradient cyclorama produces a broad horizon reflection across the door
+    # skins. A small amount of the captured studio supplies local variation.
+    tree=world.node_tree
+    axes=tree.nodes.new('ShaderNodeSeparateXYZ')
+    tree.links.new(coords.outputs['Generated'],axes.inputs[0])
+    remap=tree.nodes.new('ShaderNodeMath');remap.operation='MULTIPLY_ADD'
+    remap.inputs[1].default_value=.5;remap.inputs[2].default_value=.5
+    tree.links.new(axes.outputs['Z'],remap.inputs[0])
+    sky=tree.nodes.new('ShaderNodeValToRGB')
+    sky.color_ramp.interpolation='EASE'
+    levels=[(0,(.008,.010,.014)),(.39,(.022,.027,.034)),(.48,(.070,.082,.095)),
+            (.565,(.85,.91,.98)),(.68,(.23,.28,.35)),(.85,(.42,.49,.59)),(1,(.68,.75,.82))]
+    for i,(where,rgb) in enumerate(levels):
+        stop=sky.color_ramp.elements[0] if i==0 else sky.color_ramp.elements[-1] if i==len(levels)-1 else sky.color_ramp.elements.new(where)
+        stop.position=where;stop.color=(*rgb,1)
+    tree.links.new(remap.outputs[0],sky.inputs[0])
+    room=tree.nodes.new('ShaderNodeMixRGB')
+    room.inputs[0].default_value=.15
+    tree.links.new(sky.outputs['Color'],room.inputs[1])
+    tree.links.new(tex.outputs['Color'],room.inputs[2])
+    tree.links.new(room.outputs[0],surface.inputs[0])
+    surface.inputs[1].default_value=.85
     scene.world=world
     ground=mesh("Contact shadow catcher",[(-100,-100,-.001),(100,-100,-.001),(100,100,-.001),(-100,100,-.001)],
                 [(0,1,2,3)],material("Studio grey",(.20,.20,.20),0,.50),group,False)
     ground.is_shadow_catcher=True
+    ground.visible_glossy=False
     flag=material("Studio | negative fill",(.005,.006,.008),0,.95)
     for sign in (-1,1):
         y=sign*4.10
@@ -222,8 +280,8 @@ def studio(group):
         group.objects.link(obj)
         obj.location=position
         aim(obj,target)
-    softbox("01 | key sweep",(-1.6,-3.8,4.9),(0,0,.7),300,7.5,2.4,(.86,.91,1))
-    softbox("02 | overhead ribbon",(.1,1.1,5.4),(0,0,.2),290,6.4,2.5,(1,.96,.92))
+    softbox("01 | key sweep",(-1.6,-3.8,4.9),(0,0,.7),260,7.5,2.1,(.93,.96,1))
+    softbox("02 | overhead ribbon",(.1,1.1,5.4),(0,0,.2),245,6.4,2.6,(1,.98,.95))
     softbox("03 | rear edge",(2.2,3.2,3.4),(.5,0,.7),510,5.1,.88,(.71,.78,1))
     softbox("04 | nose card",(-5,1.0,2.3),(-1.5,0,.5),190,3.0,1.5,(1,.92,.84))
     softbox("05 | low side strip",(1,-4.9,.98),(.5,0,.62),48,4.8,.28,(.82,.86,1))
@@ -258,7 +316,7 @@ def main():
     sc.unit_settings.length_unit='METERS'
     sc['vehicle']="XPENG P7 / E29 · 820 · independent exterior study"
     sc['reference_mm']="5017 × 1970 × 1427, wheelbase 3008; width excludes mirrors"
-    sc['version']="0.2.0"
+    sc['version']="0.3.0"
     sc['exterior_paint']=PAINTS[DEFAULT][0]
     vehicle=collection("P7 · E29",sc.collection)
     names={'body':'01 | Exterior panels','glass':'02 | Glass and pillars',

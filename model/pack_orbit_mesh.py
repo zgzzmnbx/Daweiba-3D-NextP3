@@ -1,6 +1,7 @@
 """Build a compact, position-only display mesh for reprojecting the Cycles turntable."""
 import argparse
 import base64
+import json
 import struct
 import sys
 import zlib
@@ -11,6 +12,8 @@ import bmesh
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'model'))
+from studio import ORBIT_LENS, ORBIT_RADIUS, ORBIT_RISE, ORBIT_START, ORBIT_TARGET
 
 
 def build(output):
@@ -80,7 +83,10 @@ def build(output):
     png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(scanlines, 9)) + chunk(b"IEND", b"")
     encoded = base64.b64encode(png).decode("ascii")
     output.mkdir(parents=True, exist_ok=True)
-    (output / "mesh.js").write_text('P7OrbitAsset("mesh","' + encoded + '");\n', encoding="ascii", newline="\n")
+    camera=dict(radius=ORBIT_RADIUS,rise=ORBIT_RISE,target=ORBIT_TARGET,
+                focalScale=2*ORBIT_LENS/bpy.context.scene.camera.data.sensor_width,start=ORBIT_START)
+    rig=json.dumps(camera,separators=(',',':'))
+    (output / "mesh.js").write_text(f'P7OrbitAsset("mesh","{encoded}",{rig});\n',encoding="ascii",newline="\n")
     print("Packed", len(vertices), "vertices,", len(triangles), "triangles,", len(encoded), "bytes.")
 
 

@@ -1,43 +1,33 @@
-"""E29 liftback, deployable spoiler shown slightly raised, and rear light assemblies."""
+"""E29 liftback in its parked configuration, with separate flush spoiler and lighting."""
 from math import pi, sin
 
-from body import REAR, deck, deck_z, end_point, rear_at, width
-from geometry import box, lerp, line, mesh, patch, points
+from body import REAR, deck, end_point, rear_at
+from geometry import box, lerp, line, patch, points
 
 
 def spoiler(groups, mats):
+    # Trace both seams on the hatch surface. Keeping its surface normals continuous
+    # is what makes the stowed blade read as part of the fastback in a rear three-quarter.
     body, trim = groups["body"], groups["trim"]
-    def profile(q,v,upper):
-        tip = abs(q)**12
-        lead = 2.241 - .104*q*q + .011*tip
-        trail = REAR - .113*q*q - .019*tip
-        z = 1.010 - .030*q*q + .004*v + .007*sin(pi*v)
-        thickness = (.006 + .021*sin(pi*v)**.70)*(1-.50*tip)
-        return lerp(lead,trail,v), .706*q, z if upper else z-thickness
-    for upper,mat,group in ((True,mats["paint"],body),(False,mats["trim"],trim)):
-        patch("Spoiler | upper airfoil" if upper else "Spoiler | graphite underside",
-              lambda a,v:profile(2*a-1,v,upper),92,18,mat,group,upper)
-    for v,name in ((0,"nose"),(1,"trailing edge")):
-        def edge(a,b):
-            x,y,z=profile(2*a-1,v,True)
-            return x,y,lerp(profile(2*a-1,v,False)[2],z,b)
-        patch("Spoiler | "+name,edge,92,2,mats["gunmetal"],trim,v==0)
+    def skin(q,v):
+        lead=2.324-.054*q*q
+        x=lerp(lead,REAR,v)
+        t=.808*q
+        px,py,pz=deck(x,t)
+        return px,py,pz+.0020+.0028*sin(pi*v)*(1-.55*q*q)
+    patch("Spoiler | flush upper airfoil",lambda a,v:skin(2*a-1,v),94,18,mats["paint"],body,True)
+    def back(a,v):
+        p=skin(2*a-1,1)
+        return p[0]-.0015*v,p[1],p[2]-.015*v
+    patch("Spoiler | rolled trailing edge",back,94,4,mats["paint"],body,True)
+    line("Hatch | leading spoiler reveal",points(lambda a:skin(2*a-1,0),86),.0028,mats["gap"],trim)
     for s in (-1,1):
-        def cap(a,b):
-            x,y,z=profile(s,a,True)
-            return x,y,lerp(profile(s,a,False)[2],z,b)
-        patch("Spoiler | tip",cap,24,2,mats["paint"],body,s>0)
-        y=s*.353
-        section=[(2.295,.945),(2.338,.948),(2.404,.990),(2.361,.994)]
-        verts=[(x,y+d,z) for d in (-.014,.014) for x,z in section]
-        mesh("Spoiler | swept lift link",verts,[(0,1,2,3),(7,6,5,4),(0,4,5,1),
-             (1,5,6,2),(2,6,7,3),(3,7,4,0)],mats["trim"],trim,False)
-    def well(a,b):
-        q=2*a-1
-        x=lerp(2.274-.071*q*q,REAR,b)
-        p=deck(x,.727*q/(width(x)-.011))
-        return p[0],p[1],p[2]+.002
-    patch("Hatch | spoiler well",well,80,14,mats["trim"],trim,True)
+        line("Hatch | spoiler side reveal",points(lambda a:skin(s,a),46),.0028,mats["gap"],trim)
+    # The underside stays with the editable blade when it is selected in Blender.
+    def underside(a,v):
+        x,y,z=skin(2*a-1,v)
+        return x,y,z-.016
+    patch("Spoiler | inner airfoil",underside,94,10,mats["trim"],trim)
 
 
 def badges(trim, mat):
@@ -86,37 +76,39 @@ def build_rear(groups, m):
             t=lerp(left,right,a)
             return rear_at(t,lerp(low(t),high(t),b),depth)
         return patch(name,surface,92,6,mat,group)
-    band("Hatch | exposed spoiler recess",-.847,.847,lambda t:.867+.006*t*t,
-         lambda t:deck_z(REAR,t)-.0002,.004,m["trim"],trim)
-    band("Rear | smoked lamp carrier",-.848,.848,lambda t:.758+.007*t*t,
-         lambda t:.871+.006*t*t,.005,m["lampglass"],lamps)
-    band("Rear | ruby light guide",-.823,.823,lambda t:.806+.008*t*t,
-         lambda t:.831+.008*t*t,.009,m["ruby"],lamps)
-    band("Rear | light signature",-.819,.819,lambda t:.814+.008*t*t,
-         lambda t:.824+.008*t*t,.011,m["tail"],lamps)
+    band("Hatch | trailing edge seal",-.849,.849,lambda t:.899+.006*t*t,
+         lambda t:.933+.006*t*t,.002,m["gap"],trim)
+    band("Rear | smoked lamp carrier",-.851,.851,lambda t:.814+.004*t*t,
+         lambda t:.927+.006*t*t,.004,m["lampglass"],lamps)
+    band("Rear | ruby light guide",-.838,.838,lambda t:.869+.005*t*t,
+         lambda t:.892+.005*t*t,.006,m["ruby"],lamps)
+    band("Rear | light signature",-.832,.832,lambda t:.874+.005*t*t,
+         lambda t:.886+.005*t*t,.008,m["tail"],lamps)
     band("Hatch | lower shadow seam",-.953,.953,lambda t:.479+.022*t*t,
          lambda t:.495+.022*t*t,.005,m["gap"],trim)
 
     def sail(z):
-        return .842+.122*max(0,min(1,(.920-z)/.411))
+        return .853+.115*max(0,min(1,(.943-z)/.434))
     for s in (-1,1):
         def strip(name,z0,z1,half,offset,mat):
             def face(a,v):
                 z=lerp(z0,z1,a)
                 return rear_at(s*(sail(z)+(2*v-1)*half),z,offset)
             patch(name,face,46,4,mat,lamps,s>0)
-        strip("Rear | corner cassette",.511,.913,.028,.006,m["lampglass"])
-        for low,high in ((.526,.794),(.832,.909)):
-            strip("Rear | corner ruby glass",low,high,.012,.010,m["ruby"])
-            strip("Rear | swept light return",low+.004,high-.004,.0065,.012,m["tail"])
+        strip("Rear | corner cassette",.501,.935,.030,.005,m["lampglass"])
+        for low,high in ((.522,.832),(.901,.935)):
+            strip("Rear | corner ruby glass",low,high,.012,.009,m["ruby"])
+            strip("Rear | swept light return",low+.004,high-.004,.006,.011,m["tail"])
         def deck_rail(a):
-            x=lerp(2.178,REAR,a)
-            t=s*lerp(.765,.838,a)
+            x=lerp(2.210,REAR,a)
+            t=s*lerp(.805,.853,a)
             p=deck(x,t)
             return p[0],p[1],p[2]+.003
-        line("Hatch | upper lamp seal",points(deck_rail,40),.010,m["lampglass"],lamps)
-        line("Hatch | upper lamp return",[(x,y,z+.006) for x,y,z in points(deck_rail,40)],
-             .004,m["tail"],lamps)
+        line("Hatch | upper lamp seal",points(deck_rail,40),.008,m["lampglass"],lamps)
+        line("Hatch | upper lamp return",[(x,y,z+.006) for x,y,z in points(lambda a:deck_rail(.55+.45*a),24)],
+             .0038,m["tail"],lamps)
+        line("Rear | bumper side joint",points(lambda a:rear_at(s*lerp(sail(.869)+.025,1,a),
+             .869,.0008),28),.0016,m["gap"],trim)
 
     # One clean bumper ledge, with body-coloured aero cheeks inset below its black shoulders.
     band("Rear | wraparound lower valance",-1,1,lambda t:.225+.006*t*t,

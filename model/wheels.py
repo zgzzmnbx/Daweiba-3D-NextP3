@@ -40,23 +40,23 @@ def build(parent,m):
             tire_parts=set(group.objects)
             lathe("wheel barrel",[(.224,-d+.025),(.256,-d+.025),(.262,d+.002),
                                   (.254,d+.008),(.245,d+.005),(.239,d-.016)],m['rimdark'])
-            lathe("diamond cut outer lip",[(.254,d+.0082),(.259,d+.005),(.261,d+.002),
-                                          (.259,d+.011),(.254,d+.012)],m['alloy'])
+            lathe("diamond cut outer lip",[(.256,d+.007),(.262,d+.006),(.262,d+.010),
+                                          (.259,d+.013),(.256,d+.013)],m['alloy'],112)
             lathe("ventilated brake disc",[(.055,d-.060),(.199,d-.060),(.204,d-.052),
                                           (.204,d-.047),(.055,d-.047)],m['rotor'])
-            for rad in (.137,.163,.191):
-                lathe("disc scoring",[(rad-.0007,d-.0465),(rad+.0007,d-.0465),
-                                      (rad,d-.046)],m['brushed'],72)
+            for rad in (.146,.184):
+                lathe("disc scoring",[(rad-.00035,d-.0465),(rad+.00035,d-.0465),
+                                      (rad,d-.046)],m['rotor'],84)
             # Small perforations distributed in staggered arcs across the rotor face.
             verts,faces=[],[]
-            for k in range(22):
+            for k in range(19):
                 for j,rad in enumerate((.146,.166,.187)):
                     a=2*pi*k/22+j*.09
                     xx,zz=axle+rad*cos(a),WHEEL_Z+rad*sin(a)
                     start=len(verts)
                     for n in range(7):
                         h=2*pi*n/7
-                        verts.append((xx+.0029*cos(h),cy+side*(d-.045),zz+.0029*sin(h)))
+                        verts.append((xx+.0042*cos(h),cy+side*(d-.043),zz+.0042*sin(h)))
                     faces.append(tuple(range(start,start+7)))
             mesh(name+" | rotor perforations",verts,faces,m['gap'],group,False)
             caliper=box(name+" | ochre caliper",(axle-.154,cy+side*(d-.058),WHEEL_Z+.012),
@@ -78,14 +78,39 @@ def build(parent,m):
             for k in range(4):
                 a=pi/2+2*pi*k/4
                 for hand in (-1,1):
-                    blade=[(.009,-.014),(.121,-.016),(.231,.093),
-                           (.226,.119),(.212,.130),(.119,.026),(.009,.015)]
+                    # Coordinates read from the front-on wheel photograph. The silver
+                    # facet starts outside the hub; the fork throat stays open and dark.
+                    blade=[(.023,.002),(.133,.009),(.231,.100),(.226,.124),
+                           (.213,.136),(.126,.031),(.054,.023),(.023,.038)]
                     blade=[(r,t*hand) for r,t in blade]
-                    spoke("bifurcated forged spoke",blade,a,d+.013,.035,m['rimdark'])
-                    face=[(.124,.001),(.128,-.004),(.230,.097),(.222,.115),(.128,.018)]
-                    spoke("machined face",[(r,t*hand) for r,t in face],a,d+.015,.002,m['alloy'])
-            lathe("hub and cap",[(.001,d-.027),(.056,d-.027),(.058,d+.001),
-                                (.051,d+.009),(.001,d+.009)],m['blackchrome'])
+                    spoke("deep forged fork",blade,a,d+.013,.046,m['rimdark'])
+                    face=[(.129,.014),(.139,.013),(.234,.103),(.225,.123),(.132,.034)]
+                    spoke("milled fork edge",[(r,t*hand) for r,t in face],a,d+.016,.002,m['alloy'])
+                spoke("forged centre arm",[(.013,-.020),(.141,-.015),(.146,0),
+                      (.141,.015),(.013,.020)],a,d+.011,.035,m['rimdark'])
+                spoke("rim indexing land",[(.244,-.021),(.255,-.032),(.260,-.030),
+                      (.260,.030),(.255,.032),(.244,.021)],a,d+.012,.007,m['rimdark'])
+            lathe("hub and cap",[(.001,d-.022),(.047,d-.022),(.048,d+.002),
+                                (.043,d+.014),(.001,d+.014)],m['rimdark'])
+            # Five recessed lug sockets share one mesh. Each has a bevel and a dark floor.
+            sockets,facets=[],[]
+            for k in range(5):
+                angle=2*pi*k/5+pi/2
+                cx,cz=axle+.054*cos(angle),WHEEL_Z+.054*sin(angle)
+                start=len(sockets)
+                for radius,level in ((.012,d-.010),(.011,d+.004),(.007,d+.005),(.006,d-.002)):
+                    for j in range(6):
+                        th=j*pi/3+angle
+                        sockets.append((cx+radius*cos(th),cy+side*level,cz+radius*sin(th)))
+                for row in range(3):
+                    for j in range(6):
+                        a=start+row*6+j; b=start+row*6+(j+1)%6
+                        facets.append((a,b,b+6,a+6))
+                facets.append(tuple(range(start+18,start+24)))
+            mesh(name+" | lug sockets",sockets,facets,m['gunmetal'],group,False)
+            valve=box(name+" | valve stem",(axle+.176,cy+side*(d+.006),WHEEL_Z-.172),
+                      (.012,.020,.021),m['rubber'],group,.003)
+            valve.rotation_euler.y=-.75
             for obj in set(group.objects)-tire_parts:
                 for vertex in obj.data.vertices:
                     if obj.location.length_squared:
@@ -95,7 +120,7 @@ def build(parent,m):
                         vertex.co.x=axle+(vertex.co.x-axle)*1.052
                         vertex.co.z=WHEEL_Z+(vertex.co.z-WHEEL_Z)*1.052
             box(name+" | centre bridge",(axle,cy+side*(d+.019),WHEEL_Z),
-                (.22,.006,.028),m['blackchrome'],group,.003)
+                (.246,.006,.020),m['rimdark'],group,.003)
             import bpy
             from mathutils import Matrix
             lettering=bpy.data.curves.new("Wheel centre signature",'FONT')
@@ -108,3 +133,14 @@ def build(parent,m):
             badge.location=(axle,cy+side*(d+.023),WHEEL_Z)
             badge.rotation_euler=Matrix(((-side,0,0),(0,0,side),(0,1,0))).to_euler()
             lettering.materials.append(m['alloy'])
+            size_mark=bpy.data.curves.new("Moulded tire size",'FONT')
+            size_mark.body=("245/40 R21","275/35 R21")[ax]
+            size_mark.align_x='CENTER'
+            size_mark.align_y='CENTER'
+            size_mark.size=.017
+            size_mark.extrude=.00035
+            stamp=bpy.data.objects.new(name+" | tire size",size_mark)
+            group.objects.link(stamp)
+            stamp.location=(axle,cy+side*(d+.0016),WHEEL_Z+.304)
+            stamp.rotation_euler=badge.rotation_euler
+            size_mark.materials.append(m['tirelip'])

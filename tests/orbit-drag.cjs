@@ -8,6 +8,41 @@ const root = path.resolve(process.env.P7_SITE_DIR || path.join(__dirname, "../co
 const url = process.env.P7_URL || "http://p7.test/";
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
 
+async function checkCamera(page) {
+  const scores = await page.evaluate(async () => {
+    const sample = document.createElement("canvas");
+    sample.width = 280;
+    sample.height = 128;
+    const ctx = sample.getContext("2d",{willReadFrequently:true});
+    function silhouette(img) {
+      ctx.clearRect(0,0,sample.width,sample.height);
+      ctx.drawImage(img,0,0,sample.width,sample.height);
+      const bytes=ctx.getImageData(0,0,sample.width,sample.height).data;
+      return Uint8Array.from({length:bytes.length/4},(_,i)=>
+        bytes[i*4+3]>145 && Math.max(bytes[i*4],bytes[i*4+1],bytes[i*4+2])>28);
+    }
+    const result=[];
+    for (const slot of [0,4,9,13]) {
+      const poster=new Image();
+      poster.src=orbit.posterURL(slot);
+      await poster.decode();
+      const expected=silhouette(poster);
+      orbit.gpu.draw(slot*10);
+      const actual=silhouette(orbit.canvas);
+      let both=0, either=0;
+      for (let i=0;i<actual.length;i++) {
+        both+=actual[i]&expected[i];
+        either+=actual[i]|expected[i];
+      }
+      result.push(both/either);
+    }
+    orbit.gpu.draw(orbit.angle);
+    return result;
+  });
+  assert.ok(scores.every(score=>score>.94),"Rendered silhouette overlap: "+scores);
+  console.log("Preset silhouette overlap:",scores.map(s=>s.toFixed(3)).join(", "));
+}
+
 async function exercise(browser, software) {
   const context = await browser.newContext({viewport:{width:844,height:390}, hasTouch:true, isMobile:true});
   try {
@@ -56,6 +91,7 @@ async function exercise(browser, software) {
     },software);
     await page.goto(url,{waitUntil:"domcontentloaded",timeout:60000});
     await page.waitForFunction(sw=>sw ? !!orbit.dense : !!orbit.gpu && orbit.atlas?.width===4032,software,{timeout:90000});
+    if (!software) await checkCamera(page);
     const table = page.locator("#turntable");
     await table.scrollIntoViewIfNeeded();
     const box = await table.boundingBox(), x=box.x+box.width*.42, y=box.y+box.height*.6;
@@ -82,7 +118,7 @@ async function exercise(browser, software) {
     await page.waitForFunction(sw=>orbit.atlasLook==="purple-off" && (sw ? !!orbit.dense : orbit.atlas.width===4032),software,{timeout:90000});
     assert.ok(Math.abs(value-Number(await table.getAttribute("aria-valuenow")))<=1);
     await page.locator('[data-view="13"]').tap();
-    await page.waitForFunction(()=>document.querySelector("#car").currentSrc.endsWith("/purple/off/13.webp"));
+    await page.waitForFunction(()=>new URL(document.querySelector("#car").currentSrc).pathname.endsWith("/purple/off/13.webp"));
     assert.deepEqual(errors,[]);
     console.log(software?"Canvas 2D":"WebGL",count,"distinct visible poses; reversal, touch release, paint, lights and rear preset passed.");
   } finally { await context.close(); }

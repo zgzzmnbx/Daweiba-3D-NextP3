@@ -165,7 +165,7 @@ class P7Turntable {
         if (size !== "dense") return await P7OrbitResources.image(look+"-"+size, priority);
         const img = new Image();
         img.fetchPriority = priority;
-        img.src = "assets/turntable/"+look+"-dense.webp";
+        img.src = P7OrbitResources.url("assets/turntable/"+look+"-dense.webp");
         await img.decode();
         return img;
       }
@@ -191,12 +191,15 @@ class P7Turntable {
     if (this.drag) this.afterDrag = () => this.whenStill(version,work);
     else work();
   }
+  posterURL(slot) {
+    return P7OrbitResources.url(this.folder + String(slot).padStart(2,"0") + ".webp");
+  }
   settle() {
     this.schedule();
     const slot = Math.round(this.angle/10) % 36;
     const distance = Math.abs(this.angle-slot*10);
     if ((Math.min(distance,360-distance) > .001) && (this.atlasLook === this.look || this.loading)) return;
-    const url = this.folder + String(slot).padStart(2,"0") + ".webp";
+    const url = this.posterURL(slot);
     const request = ++this.posterRequest;
     if (this.still === url) return;
     const load = async () => {
@@ -236,7 +239,7 @@ class P7Turntable {
   draw() {
     const slot = Math.round(this.angle/10) % 36;
     const close = Math.abs(this.angle/10-Math.round(this.angle/10)) < .0001;
-    const exact = (close || this.atlasLook!==this.look) && this.still === this.folder + String(slot).padStart(2,"0") + ".webp";
+    const exact = (close || this.atlasLook!==this.look) && this.still === this.posterURL(slot);
     let surface = "still", displayed = this.angle;
     if (this.atlas && (!exact || this.drag)) {
       if (this.gpu) {

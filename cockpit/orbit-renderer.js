@@ -3,7 +3,9 @@
 // The classic data scripts work the same way over HTTP and in an extracted file:// cockpit.
 const P7OrbitResources = (() => {
   const pending = new Map();
-  window.P7OrbitAsset = (key, data) => pending.get(key)?.resolve(data);
+  const revision = new URL(document.querySelector("#car").src).search;
+  const url = path => path + revision;
+  window.P7OrbitAsset = (key, data, rig) => pending.get(key)?.resolve(key === "mesh" ? {data, rig} : data);
   function read(key, priority) {
     if (pending.has(key)) return pending.get(key).promise;
     const script = document.createElement("script");
@@ -11,7 +13,7 @@ const P7OrbitResources = (() => {
     const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
     pending.set(key, {promise, resolve});
     script.fetchPriority = priority;
-    script.src = "assets/turntable/" + key + ".js";
+    script.src = url("assets/turntable/" + key + ".js");
     script.onerror = () => reject(new Error("Missing turntable asset: " + key));
     script.onload = () => reject(new Error("Empty turntable asset: " + key));
     document.head.append(script);
@@ -26,7 +28,8 @@ const P7OrbitResources = (() => {
   }
   async function mesh() {
     const img = new Image();
-    img.src = "data:image/png;base64," + await read("mesh", "auto");
+    const {data, rig} = await read("mesh", "auto");
+    img.src = "data:image/png;base64," + data;
     await img.decode();
     const canvas = document.createElement("canvas");
     canvas.width = img.width;
@@ -57,9 +60,9 @@ const P7OrbitResources = (() => {
       indices[3*i+1] = second;
       indices[3*i+2] = second + topology[i + 2*triangles];
     }
-    return {positions, indices};
+    return {positions, indices, rig};
   }
-  return {image, mesh};
+  return {image, mesh, url};
 })();
 
 // Project the two neighboring Cycles photographs onto the actual exterior mesh.
@@ -72,17 +75,21 @@ class P7OrbitRenderer {
     if (!gl) throw new Error("WebGL unavailable");
     this.gl = gl;
     this.canvas = canvas;
+    // Earlier mesh packs did not carry their camera calibration.
+    const rig = mesh.rig || {radius:8.8, rise:.97, target:[-.07,0,.69], focalScale:110/36, start:-40};
+    this.startAngle = rig.start;
     const vert = `
       attribute vec3 point;
       uniform vec2 camera, previous, following;
+      uniform vec3 target, lens;
       varying highp vec3 projectionA, projectionB;
       vec3 project(vec3 world, vec2 bearing) {
-        vec3 p = world - vec3(-0.07, 0.0, 0.69);
-        vec2 slope = normalize(vec2(8.8, 0.97));
+        vec3 p = world - target;
+        vec2 slope = normalize(lens.xy);
         float radial = dot(p.xy, vec2(bearing.x, -bearing.y));
-        float depth = length(vec2(8.8, 0.97)) - dot(vec2(radial, p.z), slope);
-        return vec3(dot(p.xy, bearing.yx) * (110.0/36.0),
-          (p.z*slope.x - radial*slope.y) * (110.0/36.0) * (1120.0/510.0), depth);
+        float depth = length(lens.xy) - dot(vec2(radial, p.z), slope);
+        return vec3(dot(p.xy, bearing.yx) * lens.z,
+          (p.z*slope.x - radial*slope.y) * lens.z * (1120.0/510.0), depth);
       }
       void main() {
         vec3 view = project(point, camera);
@@ -96,6 +103,7 @@ class P7OrbitRenderer {
       uniform sampler2D atlas, depthViews;
       uniform vec2 tileA, tileB, inset;
       uniform float fraction, ground, depthPass;
+      uniform float nearDepth;
       vec4 sampleView(vec3 p, vec2 tile) {
         vec2 uv = vec2(0.5) + vec2(0.5,-0.5) * p.xy / p.z;
         if (any(lessThan(uv,vec2(0.0))) || any(greaterThan(uv,vec2(1.0)))) return vec4(0.0);
@@ -109,12 +117,12 @@ class P7OrbitRenderer {
         vec2 uv = vec2(0.5) + 0.5*projection.xy/projection.z;
         if (any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1)))) return 0.0;
         vec4 depth = texture2D(depthViews, vec2((halfIndex+uv.x)*0.5, uv.y));
-        float metres = 5.0 + 8.0*(depth.r+depth.g/255.0);
+        float metres = nearDepth + 8.0*(depth.r+depth.g/255.0);
         return 1.0 - depth.a*smoothstep(0.045,0.15,projection.z-metres);
       }
       void main() {
         if (depthPass>0.5) {
-          float metres = clamp((1.0/gl_FragCoord.w-5.0)/8.0,0.0,0.9999);
+          float metres = clamp((1.0/gl_FragCoord.w-nearDepth)/8.0,0.0,0.9999);
           vec2 packedDepth = fract(metres*vec2(1.0,255.0));
           gl_FragColor = vec4(packedDepth.x-packedDepth.y/255.0,packedDepth.y,0,1);
           return;
@@ -142,6 +150,9 @@ class P7OrbitRenderer {
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
+    gl.uniform3fv(gl.getUniformLocation(program,"target"),rig.target);
+    gl.uniform3f(gl.getUniformLocation(program,"lens"),rig.radius,rig.rise,rig.focalScale);
+    gl.uniform1f(gl.getUniformLocation(program,"nearDepth"),Math.hypot(rig.radius,rig.rise)-4);
     this.point = gl.getAttribLocation(program, "point");
     this.u = Object.fromEntries(["camera","previous","following","tileA","tileB","fraction","ground","inset","depthPass"].map(n => [n, gl.getUniformLocation(program,n)]));
     function upload(kind, data) {
@@ -210,8 +221,9 @@ class P7OrbitRenderer {
   draw(angle) {
     const gl = this.gl, u = this.u;
     const from = Math.floor(angle/10), to = (from+1)%36;
+    const startAngle = this.startAngle;
     function bearing(name, deg) {
-      const rad = (deg-40)*Math.PI/180;
+      const rad = (deg+startAngle)*Math.PI/180;
       gl.uniform2f(name, Math.sin(rad), Math.cos(rad));
     }
     // Reject a source photograph where a closer part of the car would occlude the point.
