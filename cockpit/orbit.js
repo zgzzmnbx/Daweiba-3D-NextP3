@@ -2,102 +2,116 @@
 
 class P7Turntable {
   constructor(table, feedback) {
-    this.table = table;
-    this.feedback = feedback;
-    this.poster = table.querySelector("img");
-    this.canvas = table.querySelector(".orbit-mesh");
-    this.tiles = table.querySelector(".orbit-tiles");
-    this.presets = [...document.querySelectorAll("[data-view]")];
-    this.hint = document.querySelector(".drag-hint span");
-    this.angle = new URLSearchParams(location.search).get("view") === "rear" ? 130 : 0;
-    this.tilt = 0;
-    this.level = Math.atan2(.35,15.35)*180/Math.PI;
-    this.look = "";
-    this.frameRequest = 0;
-    this.posterRequest = 0;
-    this.lookVersion = 0;
-    this.smallImages = new Map();
-    this.afterDrag = [];
-    this.rendererReady = this.startRenderer();
-    this.canvas.addEventListener("webglcontextlost", e => {
+    this.table=table;
+    this.feedback=feedback;
+    this.poster=table.querySelector("img");
+    this.canvas=table.querySelector(".orbit-mesh");
+    this.tiles=table.querySelector(".orbit-tiles");
+    this.presets=[...document.querySelectorAll("[data-view]")];
+    this.hint=document.querySelector(".drag-hint span");
+    this.angle=new URLSearchParams(location.search).get("view")==="rear" ? 130 : 0;
+    this.tilt=0;
+    this.level=Math.atan2(.35,15.35)*180/Math.PI;
+    this.look="";
+    this.wheel="stock";
+    this.meshes=new Map();
+    this.geometryRequest=0;
+    this.lookVersion=0;
+    this.posterRequest=0;
+    this.frameRequest=0;
+    this.rendererReady=this.startRenderer();
+    this.canvas.addEventListener("webglcontextlost",e=>{
       e.preventDefault();
-      this.gpu = null;
-      if (this.look) this.loadDense(this.look, this.lookVersion);
+      this.gpu=null;
+      if(this.look) this.loadDense(this.look,this.lookVersion);
       this.schedule();
     });
-    this.canvas.addEventListener("webglcontextrestored", () => {
-      this.rendererReady = this.startRenderer();
-      if (this.look) this.loadLook(this.look,++this.lookVersion);
+    this.canvas.addEventListener("webglcontextrestored",()=>{
+      this.rendererReady=this.startRenderer();
     });
-    const resize = () => {
-      this.gpu?.resize(table.clientWidth, table.clientHeight);
+    const resize=()=>{
+      this.gpu?.resize(table.clientWidth,table.clientHeight);
       this.schedule();
     };
-    if (window.ResizeObserver) new ResizeObserver(resize).observe(table);
-    else window.addEventListener("resize", resize);
-    this.presets.forEach(button => button.addEventListener("click", () => this.select(Number(button.dataset.view)*10)));
-    table.addEventListener("keydown", e => {
-      const next = {ArrowRight:[this.angle+10,this.tilt], ArrowLeft:[this.angle-10,this.tilt],
-        ArrowUp:[this.angle,this.tilt+10], ArrowDown:[this.angle,this.tilt-10], Home:[0,0], End:[350,0]}[e.key];
-      if (next === undefined) return;
+    if(window.ResizeObserver) new ResizeObserver(resize).observe(table);
+    else window.addEventListener("resize",resize);
+    this.presets.forEach(b=>b.addEventListener("click",()=>this.select(Number(b.dataset.view)*10)));
+    table.addEventListener("keydown",e=>{
+      const next={ArrowRight:[this.angle+10,this.tilt],ArrowLeft:[this.angle-10,this.tilt],
+        ArrowUp:[this.angle,this.tilt+10],ArrowDown:[this.angle,this.tilt-10],Home:[0,0],End:[350,0]}[e.key];
+      if(!next) return;
       e.preventDefault();
       this.select(...next);
     });
-    table.addEventListener("pointerdown", e => {
-      if (!e.isPrimary || e.button !== 0) return;
-      this.drag = {id:e.pointerId, x:e.clientX, y:e.clientY,
-        yawStep:380/Math.max(342,table.clientWidth), tiltStep:150/Math.max(200,table.clientHeight)};
+    table.addEventListener("pointerdown",e=>{
+      if(!e.isPrimary || e.button!==0) return;
+      this.drag={id:e.pointerId,x:e.clientX,y:e.clientY,
+        yawStep:380/Math.max(342,table.clientWidth),tiltStep:150/Math.max(200,table.clientHeight)};
       table.setPointerCapture(e.pointerId);
-      if (this.atlasLook !== this.look && !this.loading) this.loadLook(this.look,++this.lookVersion);
+      if(!this.meshData) this.rendererReady=this.startRenderer();
+      if(!this.loading && this.table.dataset.orbitDetail!=="true") this.loadLook(this.look,this.lookVersion);
+      else if(this.meshData && !this.gpu && !this.dense && !this.denseRequest) this.loadDense(this.look,this.lookVersion);
     });
-    const track = e => {
+    const track=e=>{
       const d=this.drag;
-      if (d?.id !== e.pointerId) return;
+      if(d?.id!==e.pointerId) return;
       this.move(this.angle+(e.clientX-d.x)*d.yawStep,this.tilt-(e.clientY-d.y)*d.tiltStep);
       d.x=e.clientX; d.y=e.clientY;
     };
     table.addEventListener("pointermove",track);
-    const end = e => {
-      if (this.drag?.id !== e.pointerId) return;
-      if (e.type === "pointerup") track(e);
-      this.drag = null;
+    const end=e=>{
+      if(this.drag?.id!==e.pointerId) return;
+      if(e.type==="pointerup") track(e);
+      this.drag=null;
       this.settle();
-      const upgrades=this.afterDrag.splice(0);
-      if (upgrades.length) requestAnimationFrame(()=>upgrades.forEach(apply=>apply()));
     };
-    for (const event of ["pointerup","pointercancel","lostpointercapture"]) table.addEventListener(event,end);
+    for(const event of ["pointerup","pointercancel","lostpointercapture"]) table.addEventListener(event,end);
   }
-  async startRenderer() {
-    try {
-      const gl = P7OrbitRenderer.context(this.canvas);
-      this.mesh = this.mesh || P7OrbitResources.mesh();
-      this.meshData = await this.mesh;
-      this.camera = new P7OrbitCamera(this.meshData.rig);
-      this.level = this.camera.level;
-      if (!gl) {this.schedule(); return;}
-      const gpu = new P7OrbitRenderer(this.canvas, this.meshData, gl);
-      gpu.resize(this.table.clientWidth, this.table.clientHeight);
-      if (this.atlas) {
-        gpu.texture(this.atlas);
-        if (this.elevated) gpu.texture(this.elevated,true);
-        gpu.draw(this.angle,this.tilt);
+  async retry(work,current) {
+    for(let i=0;current();i++) {
+      try {return await work();}
+      catch(error) {
+        if(i===2) throw error;
+        await new Promise(done=>setTimeout(done,250*(i+1)));
       }
-      this.gpu = gpu;
-      this.software = null;
-      this.dense = null;
-      this.schedule();
-    } catch {
-      // Keep the decoded views available if the mesh or WebGL is unavailable.
-      this.gpu = null;
-      this.schedule();
     }
   }
+  async startRenderer() {
+    const style=this.wheel, request=++this.geometryRequest;
+    const current=()=>request===this.geometryRequest;
+    try {
+      if(!this.meshes.has(style)) this.meshes.set(style,this.retry(()=>P7OrbitResources.mesh(style),()=>true)
+        .catch(error=>{this.meshes.delete(style);throw error;}));
+      const data=await this.meshes.get(style);
+      if(!current()) return;
+      this.meshData=data;
+      this.meshWheel=style;
+      this.camera=new P7OrbitCamera(this.meshData.rig);
+      this.level=this.camera.level;
+      this.software?.close();
+      this.software=null;
+      if(this.gpu) this.gpu.setGeometry(data);
+      else {
+        const gl=P7OrbitRenderer.context(this.canvas);
+        if(!gl) {this.schedule();return;}
+        const gpu=new P7OrbitRenderer(this.canvas,data,gl);
+        gpu.resize(this.table.clientWidth,this.table.clientHeight);
+        if(this.photos) gpu.setPhotos(this.photos);
+        this.gpu=gpu;
+        this.dense=null;
+      }
+    } catch {
+      if(!current()) return;
+      this.gpu=null;
+    }
+    this.schedule();
+  }
   move(degrees,tilt=this.tilt) {
-    const next = ((degrees % 360) + 360) % 360;
-    const height = Math.max(-88-this.level,Math.min(88-this.level,tilt));
-    if (this.angle === next && this.tilt === height) return;
-    this.angle = next;
-    this.tilt = Math.abs(height)<.0001 ? 0 : height;
+    const next=((degrees%360)+360)%360;
+    const height=Math.max(-88-this.level,Math.min(88-this.level,tilt));
+    if(this.angle===next && this.tilt===height) return;
+    this.angle=next;
+    this.tilt=Math.abs(height)<.0001 ? 0 : height;
     this.posterRequest++;
     this.schedule();
   }
@@ -106,207 +120,151 @@ class P7Turntable {
     this.settle();
   }
   schedule() {
-    if (this.frameRequest) return;
-    this.frameRequest = requestAnimationFrame(() => {
-      this.frameRequest = 0;
-      this.draw();
-    });
+    if(this.frameRequest) return;
+    this.frameRequest=requestAnimationFrame(()=>{this.frameRequest=0;this.draw();});
   }
-  setLook(paint, lights, name) {
-    const look = paint + "-" + (lights ? "on" : "off");
-    if (look === this.look) return;
-    this.look = look;
-    this.name = name;
-    this.lights = lights;
-    this.folder = "assets/orbit/" + (paint === "silver" ? "" : paint+"/") + (lights ? "on/" : "off/");
-    this.afterDrag.length = 0;
-    this.still = "";
+  setLook(paint,lights,name,wheel="stock") {
+    const paintLook=paint+"-"+(lights?"on":"off");
+    const look=paintLook+(wheel==="cross"?"-cross":"");
+    if(look===this.look) return;
+    this.paintLook=paintLook;
+    if(this.wheel!==wheel) {
+      this.wheel=wheel;
+      this.meshData=null;
+      this.meshWheel=null;
+      this.rendererReady=this.startRenderer();
+    }
+    this.look=look;
+    this.name=name;
+    this.lights=lights;
+    this.folder="assets/orbit/"+(paint==="silver"?"":paint+"/")+(lights?"on/":"off/");
     this.posterRequest++;
+    const version=++this.lookVersion;
+    this.still="";
+    this.photos=new P7OrbitPhotos();
+    this.loadedPacks=new Set();
+    this.dense=null;
+    this.denseRequest=null;
+    this.software?.views.clear();
+    if(this.software) this.software.finished=this.software.painted=null;
+    this.gpu?.setPhotos(this.photos);
+    this.table.dataset.orbitDetail="false";
     this.ready(false);
-    this.loadLook(look,++this.lookVersion);
+    this.loadLook(look,version);
     this.settle();
   }
   ready(loaded) {
-    this.table.dataset.orbitReady = String(loaded);
+    this.table.dataset.orbitReady=String(loaded);
     this.table.setAttribute("aria-busy",String(!loaded));
-    this.hint.textContent = loaded ? "左右旋转，上下俯仰" : "正在载入环视";
+    this.hint.textContent=loaded?"左右旋转，上下俯仰":"正在载入环视";
   }
-  async compact(look,size,version) {
-    const key=look+"-"+size;
-    if (this.smallImages.has(key)) return this.smallImages.get(key);
-    const img=await this.readImage(look,size,"high",version);
-    if (version===this.lookVersion) {
-      this.smallImages.set(key,img);
-      if (this.smallImages.size>6) this.smallImages.delete(this.smallImages.keys().next().value);
-    }
-    return img;
-  }
-  async loadLook(look, version) {
-    this.loading = true;
+  async loadLook(look,version) {
+    const current=()=>version===this.lookVersion;
+    const paint=this.paintLook, cross=this.wheel==="cross";
+    const photos=this.photos, packs=this.loadedPacks;
+    this.loading=true;
+    const load=async size=>{
+      if(packs.has(size)) return;
+      await this.retry(async()=>{
+        const [records,masks]=await Promise.all([P7OrbitResources.frames(paint+"-"+size,size==="base"?"high":"auto"),
+          cross?P7OrbitResources.wheelLayer(size):null]);
+        if(current()) await photos.decode(records,current,()=>this.schedule(),masks);
+      },current);
+      if(!current()) return;
+      packs.add(size);
+      if(size==="base") this.ready(true);
+      this.schedule();
+    };
     try {
-      const extra=this.compact(look,"elev-small",version).catch(()=>null);
-      const small=await this.compact(look,"small",version);
-      if (version !== this.lookVersion) return;
-      this.useAtlas(small);
-      const raised=await extra;
-      if (version !== this.lookVersion) return;
-      if (raised) this.useElevated(raised);
+      // Start with native pixels at a few bearings. Later packs add camera angles at the same scale.
+      await load("base");
+      if(!current()) return;
+      const extras=["detail","elev-base","elev-detail"].map(load);
       await this.rendererReady;
-      if (version !== this.lookVersion) return;
-      const horizon=this.readImage(look,"detail","low",version).then(img=>
-        this.whenStill(version,()=>this.useAtlas(img)));
-      const elevation=this.readImage(look,"elev-detail","low",version).then(img=>
-        this.whenStill(version,()=>this.useElevated(img)));
-      await Promise.all([horizon,elevation,this.gpu ? null : this.loadDense(look,version)]);
+      if(current() && !this.gpu) extras.push(this.loadDense(look,version));
+      await Promise.allSettled(extras);
     } catch {
-      if (version === this.lookVersion && this.atlasLook !== look) {
-        this.loading = false;
-        this.hint.textContent = "拖动重试环视";
-        this.settle();
-      }
+      if(current()) this.hint.textContent="拖动重试环视";
     } finally {
-      if (version === this.lookVersion) this.loading = false;
-    }
-  }
-  async loadDense(look, version) {
-    try {
-      const dense = await this.readImage(look, "dense", "low", version);
-      this.whenStill(version, () => {
-        if (!this.gpu) {
-          if (!this.tilt) this.drawTile(dense, this.angle, true);
-          this.dense = dense;
-          this.schedule();
-        }
-      });
-    } catch { /* The compact sheet covers the full circle on its own. */ }
-  }
-  async readImage(look, size, priority, version) {
-    for (let attempt=0; attempt<3; attempt++) {
-      if (version !== this.lookVersion) throw new Error("Appearance changed");
-      try {
-        if (size !== "dense") return await P7OrbitResources.image(look+"-"+size, priority);
-        const img = new Image();
-        img.fetchPriority = priority;
-        img.src = P7OrbitResources.url("assets/turntable/"+look+"-dense.webp");
-        await img.decode();
-        return img;
-      }
-      catch (error) {
-        if (attempt === 2) throw error;
-        await new Promise(resolve => setTimeout(resolve, 250*(attempt+1)));
+      if(current()) {
+        this.loading=false;
+        this.table.dataset.orbitDetail=String(packs.size===4);
+        this.schedule();
       }
     }
   }
-  useAtlas(img) {
-    if (this.atlasLook !== this.look) {
-      this.dense=null;
-      this.elevated=null;
-      if (this.gpu) this.gpu.hasElevations=false;
-      this.software?.views.clear();
-    }
-    this.atlas = img;
-    this.atlasLook = this.look;
-    if (this.gpu) {
-      this.gpu.texture(img);
-      if (!this.drag) this.gpu.draw(this.angle,this.tilt);
-    }
-    this.ready(true);
-    this.schedule();
-  }
-  useElevated(img) {
-    this.elevated=img;
-    if (this.gpu) this.gpu.texture(img,true);
-    this.schedule();
-  }
-  whenStill(version, work) {
-    if (version !== this.lookVersion) return;
-    if (this.drag) this.afterDrag.push(()=>this.whenStill(version,work));
-    else work();
+  loadDense(look,version) {
+    if(this.denseRequest) return this.denseRequest;
+    const current=()=>version===this.lookVersion && !this.gpu;
+    const paint=this.paintLook,cross=this.wheel==="cross";
+    this.denseRequest=this.retry(()=>Promise.all([P7OrbitResources.frames(paint+"-dense","auto"),
+      cross?P7OrbitResources.wheelLayer("dense"):null]),current).then(result=>{
+      if(current() && result) this.dense=new P7OrbitSequence(result[0],()=>this.schedule(),result[1]);
+    }).catch(()=>{}).finally(()=>{
+      if(version===this.lookVersion) {this.denseRequest=null; this.schedule();}
+    });
+    return this.denseRequest;
   }
   posterURL(slot) {
-    return P7OrbitResources.url(this.folder + String(slot).padStart(2,"0") + ".webp");
+    return P7OrbitResources.url(this.folder+String(slot).padStart(2,"0")+".webp");
   }
   settle() {
     this.schedule();
-    if (this.tilt) return;
-    const slot = Math.round(this.angle/10) % 36;
-    const distance = Math.abs(this.angle-slot*10);
-    if ((Math.min(distance,360-distance) > .001) && (this.atlasLook === this.look || this.loading)) return;
-    const url = this.posterURL(slot);
-    const request = ++this.posterRequest;
-    if (this.still === url) return;
-    const load = async () => {
-      for (let i=0; i<3 && request===this.posterRequest; i++) {
-        try {
-          const img = new Image();
-          img.src = url;
-          await img.decode();
-          if (request !== this.posterRequest) return;
-          this.poster.src = url;
-          this.still = url;
-          this.schedule();
-          return;
-        } catch {
-          if (i<2) await new Promise(resolve=>setTimeout(resolve,350*(i+1)));
-        }
-      }
-      if (request===this.posterRequest && !this.atlas) this.feedback("当前视角图像未能载入");
-    };
-    load();
+    if(this.wheel==="cross" || this.tilt || Math.abs(this.angle/10-Math.round(this.angle/10))>.0001) return;
+    const slot=Math.round(this.angle/10)%36, url=this.posterURL(slot);
+    if(this.still===url) return;
+    const request=++this.posterRequest, version=this.lookVersion;
+    const img=new Image();
+    this.retry(async()=>{img.src=url;await img.decode();},()=>version===this.lookVersion).then(()=>{
+      if(version!==this.lookVersion || !img.naturalWidth) return;
+      // Direct HTTP posters can seed the renderer even when the first photo pack is still in flight.
+      // A file:// image cannot be uploaded to a WebGL texture. The data packs also work offline.
+      if(location.protocol!=="file:" && !this.photos.frames.has("3:"+slot)) this.photos.add(3,slot,img);
+      if(request===this.posterRequest) {this.poster.src=url; this.still=url;}
+      this.schedule();
+    }).catch(()=>{if(request===this.posterRequest && !this.photos.rows.length) this.feedback("当前视角图像未能载入");});
   }
-  drawTile(source, angle, dense) {
-    const columns = dense ? 12 : 6;
-    const step = dense ? 2 : 10;
-    const index = Math.round(angle/step) % (360/step);
-    this.blit(source,columns,dense?15:6,index%columns,Math.floor(index/columns));
-    return index*step;
-  }
-  blit(source,columns,rows,x,y) {
-    const width = source.width/columns, height = source.height/rows;
-    if (this.tiles.width !== width || this.tiles.height !== height) {
-      this.tiles.width = width;
-      this.tiles.height = height;
-    }
-    // Use CPU-backed blits in the software path; uploading the entire sheet stalls small GPUs.
-    const ctx = this.tiles.getContext("2d",{willReadFrequently:true});
-    ctx.clearRect(0,0,width,height);
-    ctx.drawImage(source,x*width,y*height,width,height,0,0,width,height);
+  blit(frame) {
+    if(this.software) this.software.painted=null;
+    if(this.tiles.width!==1120 || this.tiles.height!==510) {this.tiles.width=1120;this.tiles.height=510;}
+    const ctx=this.tiles.getContext("2d",{willReadFrequently:true});
+    ctx.clearRect(0,0,1120,510);
+    ctx.drawImage(frame.image,frame.left,frame.top);
   }
   draw() {
-    const slot = Math.round(this.angle/10) % 36;
-    const close = !this.tilt && Math.abs(this.angle/10-Math.round(this.angle/10)) < .0001;
-    const exact = !this.tilt && (close || this.atlasLook!==this.look) && this.still === this.posterURL(slot);
-    let surface = "still", displayed = this.angle;
-    if (this.atlas && (!exact || this.drag)) {
-      if (this.gpu) {
-        this.gpu.draw(this.angle,this.tilt);
-        surface = "mesh";
-      } else if (this.tilt && this.meshData) {
+    const slot=Math.round(this.angle/10)%36;
+    const close=!this.tilt && Math.abs(this.angle/10-Math.round(this.angle/10))<.0001;
+    let surface=this.wheel==="cross" && !this.photos?.rows.length ? this.table.dataset.surface || "still" : "still";
+    if(this.photos?.rows.length && !(close && this.still===this.posterURL(slot))) {
+      // At a photographed bearing the reprojection is an identity. A direct native blit
+      // avoids filtering the same pixels twice. The tolerance is below one screen pixel.
+      const atPhoto=!this.tilt && Math.abs(this.angle/10-Math.round(this.angle/10))<.002;
+      const exact=atPhoto && this.photos.frames.get("3:"+slot);
+      const baked=!this.tilt && !this.gpu && this.dense?.at(this.angle,this.photos);
+      if(exact || baked) {
+        this.blit(exact||baked); surface="tiles";
+      } else if(this.gpu && this.meshWheel===this.wheel) {
+        this.gpu.draw(this.angle,this.tilt); surface="mesh";
+      } else if(this.meshData) {
         this.software ||= new P7SoftwareOrbit(this.meshData);
-        this.software.draw(this.tiles,this.angle,this.tilt,this.atlas,this.elevated);
-        surface = "tiles";
-      } else if (this.tilt && this.elevated) {
-        this.camera ||= new P7OrbitCamera();
-        const {sources,weights}=this.camera.view(this.angle,this.tilt,true);
-        const s=sources[weights.indexOf(Math.max(...weights))];
-        this.blit(s.raised?this.elevated:this.atlas,6,s.rows,s.x,s.y);
-        surface = "tiles";
+        const shown=this.software.request(this.tiles,this.angle,this.tilt,this.photos,()=>this.schedule());
+        surface=shown ? "tiles" : this.table.dataset.surface || "still";
       } else {
-        displayed = this.drawTile(this.dense || this.atlas,this.angle,!!this.dense);
-        surface = "tiles";
+        this.camera ||= new P7OrbitCamera();
+        const {sources,weights}=this.camera.view(this.angle,this.tilt,this.photos);
+        this.blit(this.photos.frames.get(sources[weights.indexOf(Math.max(...weights))].key)); surface="tiles";
       }
     }
-    this.table.dataset.surface = surface;
-    this.table.dataset.elevation = (this.level+this.tilt).toFixed(2);
-    const value = String(Math.min(359.99, Math.round(displayed*100)/100));
-    const preset = this.presets.find(b => close && Number(b.dataset.view)===slot);
-    const description = (preset ? preset.textContent+"视角，" : "") + "方位 "+Math.round(displayed)%360+" 度，俯仰 "+Math.round(this.level+this.tilt)+" 度";
-    this.table.setAttribute("aria-valuenow",value);
+    this.table.dataset.surface=surface;
+    this.table.dataset.elevation=(this.level+this.tilt).toFixed(2);
+    const preset=this.presets.find(b=>close && Number(b.dataset.view)===slot);
+    const description=(preset?preset.textContent+"视角，":"")+"方位 "+Math.round(this.angle)%360+" 度，俯仰 "+Math.round(this.level+this.tilt)+" 度";
+    this.table.setAttribute("aria-valuenow",String(Math.min(359.99,Math.round(this.angle*100)/100)));
     this.table.setAttribute("aria-valuetext",description);
-    for (const b of this.presets) {
-      const active = String(b===preset);
-      if (b.getAttribute("aria-pressed")!==active) b.setAttribute("aria-pressed",active);
+    for(const b of this.presets) {
+      const active=String(b===preset);
+      if(b.getAttribute("aria-pressed")!==active) b.setAttribute("aria-pressed",active);
     }
-    this.poster.alt = this.name + "小鹏 P7，" + description + "，位置灯" + (this.lights ? "点亮" : "关闭");
+    this.poster.alt=this.name+"小鹏 P7，"+(this.wheel==="cross"?"白色十字":"原款")+"轮毂，"+description+"，位置灯"+(this.lights?"点亮":"关闭");
   }
 }

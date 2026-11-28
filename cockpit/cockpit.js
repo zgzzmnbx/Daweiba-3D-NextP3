@@ -6,7 +6,9 @@ const icon = (name) => '<svg aria-hidden="true"><use href="#i-' + name + '"></us
 const key = "xpeng-e29.cockpit.1";
 const paintPicker = $("#paint-picker");
 const paints = new Map($$('input[name="paint"]',paintPicker).map(input => [input.value,input]));
-const defaults = { locked: true, lights: true, ac: true, temp: 22, fan: 0, limit: 90, mode: "标准", paint: "green" };
+const wheelPicker = $("#wheel-style");
+const wheelStyles = new Set(Array.from(wheelPicker.options,option=>option.value));
+const defaults = { locked: true, lights: true, ac: true, temp: 22, fan: 0, limit: 90, mode: "标准", paint: "green", wheels: "stock" };
 const modes = { "节能": "加速响应平缓，优先考虑续航。", "标准": "兼顾日常通勤的响应与舒适度。", "运动": "加速响应更直接，转向手感更沉稳。" };
 const demo = Object.freeze({ battery: 82, ratedRange: 820, km: 28.6, minutes: 42, consumption: 13.2 });
 const samples = [11.7,11.9,12.3,12.1,11.8,12.6,13.0,12.8,13.4,13.0,12.7,13.1,13.8,14.4,
@@ -22,6 +24,7 @@ function restore() {
     if ([80,90,100].includes(data.limit)) result.limit = data.limit;
     if (Object.prototype.hasOwnProperty.call(modes, data.mode)) result.mode = data.mode;
     if (paints.has(data.paint)) result.paint = data.paint;
+    if (wheelStyles.has(data.wheels)) result.wheels = data.wheels;
   } catch { /* Storage may be unavailable in an embedded browser. */ }
   return result;
 }
@@ -43,6 +46,15 @@ function feedback(message) {
 }
 
 const orbit = new P7Turntable($("#turntable"), feedback);
+function showAppearance() {
+  wheelPicker.value=state.wheels;
+  orbit.setLook(state.paint,state.lights,$("#paint-name").textContent,state.wheels);
+}
+wheelPicker.addEventListener("change",()=>{
+  if(!wheelStyles.has(wheelPicker.value)) return;
+  update({wheels:wheelPicker.value});
+  showAppearance();
+});
 function paintLabel() {
   const input = paints.get(state.paint);
   const label = input.labels[0];
@@ -55,7 +67,7 @@ paintPicker.addEventListener("change", event => {
   if (!paints.has(event.target.value)) return;
   update({paint:event.target.value});
   paintLabel();
-  orbit.setLook(state.paint, state.lights, $("#paint-name").textContent);
+  showAppearance();
 });
 paintPicker.addEventListener("click", event => {
   if (event.detail && event.target.closest("label") &&
@@ -100,7 +112,7 @@ $("#lock").addEventListener("click", () => {
 });
 $("#lights").addEventListener("click", () => {
   update({lights:!state.lights});
-  orbit.setLook(state.paint, state.lights, $("#paint-name").textContent);
+  showAppearance();
   feedback(state.lights ? "位置灯已点亮" : "位置灯已关闭");
 });
 
@@ -220,5 +232,5 @@ function setClock() {
 }
 setClock(); setInterval(setClock,12000);
 paintLabel(); paintControls();
-orbit.setLook(state.paint, state.lights, $("#paint-name").textContent);
+showAppearance();
 redraw();

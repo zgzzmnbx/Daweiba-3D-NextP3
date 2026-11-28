@@ -1,10 +1,72 @@
-"""Four forked spokes traced from the E29 silver-car press photography."""
+"""Selectable E29 forged forks and four-blade white aero wheels."""
 from math import cos, pi, sin
 from geometry import bevel, box, collection, mesh, wheel_lathe
 from body import AXLES, WHEEL_Z
 
 
+def select_style(scene, style):
+    scene["轮毂样式"]=("stock","cross").index(style)
+    scene.update_tag()
+    import bpy
+    bpy.context.view_layer.update()
+
+
+def variant(obj, scene, style):
+    value=("stock","cross").index(style)
+    obj["wheel_style"]=style
+    for flag in ("hide_render","hide_viewport"):
+        driver=obj.driver_add(flag).driver
+        choice=driver.variables.new()
+        choice.name="choice"
+        choice.type='SINGLE_PROP'
+        choice.targets[0].id_type='SCENE'
+        choice.targets[0].id=scene
+        choice.targets[0].data_path='["轮毂样式"]'
+        driver.expression=f"choice != {value}"
+
+
+def cross_wheel(name,center,side,d,group,m):
+    """Build the wide diagonal faces, dark cardinal ribs and recessed barrel."""
+    cx,cy,cz=center
+    def blade(label,angle,outline,depth,thickness,mat):
+        verts=[]
+        for back in (thickness,0):
+            for r,t in outline:
+                verts.append((cx+r*cos(angle)-t*sin(angle),cy+side*(d+depth-back+.008*r/.264),
+                              cz+r*sin(angle)+t*cos(angle)))
+        n=len(outline)
+        faces=[tuple(reversed(range(n))),tuple(range(n,2*n))]
+        faces.extend((i,(i+1)%n,(i+1)%n+n,i+n) for i in range(n))
+        if side>0: faces=[f[::-1] for f in faces]
+        obj=mesh(name+" | "+label,verts,faces,mat,group,False)
+        bevel(obj,.0015,2)
+    wheel_lathe(name+" | black aero lip",center,side,[(.251,d+.005),(.264,d+.003),
+                (.269,d+.007),(.267,d+.012),(.255,d+.012)],m['rimdark'],group,112)
+    wheel_lathe(name+" | shadow barrel",center,side,[(.192,d-.083),(.260,d-.085),
+                (.260,d-.080),(.192,d-.078)],m['gap'],group,100)
+    wheel_lathe(name+" | inset silver hub",center,side,[(.001,d+.008),(.050,d+.008),
+                (.047,d+.016),(.001,d+.016)],m['wheelroot'],group,80)
+    for arm in range(4):
+        axis=pi/2*arm
+        blade("machined rib tip",axis,[(.251,-.024),(.257,-.024),(.257,.024),(.251,.024)],
+              .009,.004,m['wheelroot'])
+        for sign in (-1,1):
+            rib=[(.028,.019),(.259,.014),(.261,.009),(.032,.008)]
+            blade("black cardinal rib",axis,[(r,t*sign) for r,t in rib],.001,.026,m['rimdark'])
+        angle=axis+pi/4
+        blade("aero paddle backing",angle,[(.012,-.016),(.082,-.056),(.248,-.068),(.262,-.027),
+              (.262,.024),(.250,.060),(.084,.051),(.014,.016)],-.004,.030,m['rimdark'])
+        blade("porcelain cross face",angle,[(.086,-.046),(.244,-.061),(.255,-.036),(.261,0),
+              (.255,.034),(.247,.058),(.086,.047)],.012,.005,m['wheelwhite'])
+        blade("polished root facet",angle,[(.026,-.013),(.080,-.045),(.082,-.044),(.082,.045),
+              (.078,.045),(.027,.015)],.009,.005,m['wheelroot'])
+
+
 def build(parent,m):
+    import bpy
+    scene=bpy.context.scene
+    scene["轮毂样式"]=0
+    scene.id_properties_ui("轮毂样式").update(min=0,max=1,description="0 原款分叉轮毂 · 1 白色十字轮毂")
     for ax, axle in enumerate(AXLES):
         tire_width = (.245,.275)[ax]
         half = tire_width/2
@@ -144,3 +206,11 @@ def build(parent,m):
             stamp.location=(axle,cy+side*(d+.0016),WHEEL_Z+.304)
             stamp.rotation_euler=badge.rotation_euler
             size_mark.materials.append(m['tirelip'])
+            for obj in group.objects:
+                if any(part in obj.name for part in ("deep forged fork","milled fork edge","forged centre arm",
+                                                     "rim indexing land","diamond cut outer lip","lug sockets",
+                                                     "hub and cap","valve stem")):
+                    variant(obj,scene,"stock")
+            cross=collection(name+" | 白色十字",group)
+            cross_wheel(name,center,side,d,cross,m)
+            for obj in cross.objects: variant(obj,scene,"cross")

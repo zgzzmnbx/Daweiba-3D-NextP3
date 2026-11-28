@@ -1,5 +1,6 @@
 """Render the additional camera elevations used by the interactive E29 viewer."""
 import argparse
+import struct
 import sys
 from itertools import product
 from math import cos, hypot, radians, sin
@@ -42,8 +43,8 @@ def render(paint, output):
     scene = bpy.context.scene
     configure(scene)
     enable_gpu(scene)
-    scene.render.resolution_x, scene.render.resolution_y = 560, 255
-    scene.cycles.samples = 10
+    scene.render.resolution_x, scene.render.resolution_y = 1120, 510
+    scene.cycles.samples = 12
     scene.render.use_persistent_data = True
     apply_paint(bpy.data.materials[MATERIAL], paint)
     for state in ("on", "off"):
@@ -54,7 +55,11 @@ def render(paint, output):
             for i in range(BEARINGS):
                 target = folder / f"{ring}-{i:02}.png"
                 if target.is_file():
-                    continue
+                    with target.open("rb") as existing:
+                        header = existing.read(24)
+                    if (len(header) == 24 and header[:8] == b"\x89PNG\r\n\x1a\n"
+                            and struct.unpack(">II", header[16:24]) == (1120, 510)):
+                        continue
                 aim(scene, i * 360 / BEARINGS, elevation)
                 temporary = target.with_suffix(".part.png")
                 scene.render.filepath = str(temporary)

@@ -5,30 +5,33 @@ const P7OrbitResources = (() => {
   const pending = new Map();
   const revision = new URL(document.querySelector("#car").src).search;
   const url = path => path + revision;
-  window.P7OrbitAsset = (key, data, rig) => pending.get(key)?.resolve(key === "mesh" ? {data, rig} : data);
-  function read(key, priority) {
+  window.P7OrbitAsset = (key, data, rig) => pending.get(key)?.resolve(rig ? {data, rig} : data);
+  function read(key, priority, path="assets/turntable/"+key+".js") {
     if (pending.has(key)) return pending.get(key).promise;
     const script = document.createElement("script");
     let resolve, reject;
     const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
     pending.set(key, {promise, resolve});
     script.fetchPriority = priority;
-    script.src = url("assets/turntable/" + key + ".js");
+    script.src = url(path);
     script.onerror = () => reject(new Error("Missing turntable asset: " + key));
     script.onload = () => reject(new Error("Empty turntable asset: " + key));
     document.head.append(script);
     return promise.finally(() => { pending.delete(key); script.remove(); });
   }
-  async function image(key, priority) {
-    const payload = await read(key, priority);
-    const img = new Image();
-    img.src = "data:image/webp;base64," + payload;
-    await img.decode();
-    return img;
+  const frames=(key,priority)=>read("hd-"+key,priority,"assets/orbit-hd/"+key+".js");
+  const masks=new Map();
+  function wheelLayer(part) {
+    if(!masks.has(part)) {
+      const task=frames("wheel-cross-"+part,"auto").then(records=>
+        new Map(records.map(r=>[r[0]+":"+r[1],r]))).catch(error=>{masks.delete(part);throw error;});
+      masks.set(part,task);
+    }
+    return masks.get(part);
   }
-  async function mesh() {
+  async function mesh(style="stock") {
     const img = new Image();
-    const {data, rig} = await read("mesh", "auto");
+    const {data, rig} = await read(style==="cross"?"mesh-cross":"mesh", "auto");
     img.src = "data:image/png;base64," + data;
     await img.decode();
     const canvas = document.createElement("canvas");
@@ -62,8 +65,61 @@ const P7OrbitResources = (() => {
     }
     return {positions, indices, rig};
   }
-  return {image, mesh, url};
+  return {frames, mesh, url, wheelLayer};
 })();
+
+// Both the body and the masked wheel are calibrated crops of the same 1120 × 510 camera.
+async function orbitPhoto(left,top,data,mask) {
+  function readImage(encoded) {
+    const image=new Image();
+    image.src="data:image/webp;base64,"+encoded;
+    return image.decode().then(()=>image);
+  }
+  if(!mask) return {image:await readImage(data),left,top};
+  const [, , x,y,wheel]=mask;
+  const [body,overlay]=await Promise.all([readImage(data),readImage(wheel)]);
+  if(overlay.width===1 && overlay.height===1) return {image:body,left,top};
+  const x0=Math.min(left,x), y0=Math.min(top,y);
+  const canvas=document.createElement("canvas");
+  canvas.width=Math.max(left+body.width,x+overlay.width)-x0;
+  canvas.height=Math.max(top+body.height,y+overlay.height)-y0;
+  const ctx=canvas.getContext("2d");
+  ctx.drawImage(body,left-x0,top-y0);
+  ctx.drawImage(overlay,x-x0,y-y0);
+  return {image:canvas,left:x0,top:y0};
+}
+
+class P7OrbitPhotos {
+  constructor() {
+    this.frames=new Map();
+    this.revision=0;
+    this.rows=[];
+    this.slots=Array.from({length:7},()=>[]);
+  }
+  add(row,slot,image,left=0,top=0) {
+    const key=row+":"+slot;
+    if (!this.frames.has(key)) {
+      const slots=this.slots[row];
+      if (!slots.length) {this.rows.push(row); this.rows.sort((a,b)=>a-b);}
+      slots.push(slot);
+      slots.sort((a,b)=>a-b);
+    }
+    this.frames.set(key,{image,left,top});
+    this.revision++;
+  }
+  async decode(records, current, updated=()=>{}, masks=null) {
+    // Spread the native decodes over small batches and retire superseded paint requests.
+    for (let i=0;i<records.length && current();i+=4) {
+      await Promise.all(records.slice(i,i+4).map(async ([row,slot,left,top,data])=>{
+        const mask=masks?.get(row+":"+slot);
+        if(masks && !mask) throw new Error("Missing wheel view "+row+":"+slot);
+        const frame=await orbitPhoto(left,top,data,mask);
+        if(current()) this.add(row,slot,frame.image,frame.left,frame.top);
+      }));
+      if(current()) updated();
+    }
+  }
+}
 
 // Reproject the neighboring Blender views in azimuth and elevation onto the exterior mesh.
 class P7OrbitRenderer {
@@ -103,22 +159,21 @@ class P7OrbitRenderer {
       precision highp float;
       varying highp vec3 projectionA, projectionB, projectionC, projectionD;
       varying highp vec2 floorXY;
-      uniform sampler2D atlas, elevations, depthViews;
+      uniform sampler2D photoA, photoB, photoC, photoD, depthViews;
       uniform vec4 tiles[4], weights, ranges;
-      uniform vec2 inset, elevatedInset;
       uniform float ground, depthPass, distanceToCamera, softenShadow;
       float shadow(vec4 p) {
         float value = max(max(p.r,p.g),p.b) / max(p.a,0.001);
         return p.a * (1.0-smoothstep(0.008,0.035,value));
       }
-      void accumulate(vec3 p, vec4 tile, vec2 cell, float weight, float range,
+      void accumulate(sampler2D photo, vec3 p, vec4 tile, vec2 cell, float weight, float range,
                       inout vec4 color, inout float total) {
         if (weight<0.00001) return;
         vec2 uv=vec2(.5)+vec2(.5,-.5)*p.xy/p.z;
         if(any(lessThan(uv,vec2(0))) || any(greaterThan(uv,vec2(1)))) return;
-        vec4 texel;
-        if(tile.z<0.) texel=texture2D(elevations,tile.xy+clamp(uv,elevatedInset,1.-elevatedInset)*abs(tile.zw));
-        else texel=texture2D(atlas,tile.xy+clamp(uv,inset,1.-inset)*tile.zw);
+        vec2 pixel=(uv-tile.xy)*tile.zw;
+        if(any(lessThan(pixel,vec2(0))) || any(greaterThan(pixel,vec2(1)))) return;
+        vec4 texel=texture2D(photo,pixel);
         vec4 depth=texture2D(depthViews,(cell+vec2(uv.x,1.-uv.y))*.5);
         float metres=range-4.+8.*(depth.r+depth.g/255.);
         float visibility=1.-depth.a*smoothstep(.045,.15,p.z-metres);
@@ -135,10 +190,10 @@ class P7OrbitRenderer {
           return;
         }
         vec4 color=vec4(0); float total=0.;
-        accumulate(projectionA,tiles[0],vec2(0,0),weights.x,ranges.x,color,total);
-        accumulate(projectionB,tiles[1],vec2(1,0),weights.y,ranges.y,color,total);
-        accumulate(projectionC,tiles[2],vec2(0,1),weights.z,ranges.z,color,total);
-        accumulate(projectionD,tiles[3],vec2(1,1),weights.w,ranges.w,color,total);
+        accumulate(photoA,projectionA,tiles[0],vec2(0,0),weights.x,ranges.x,color,total);
+        accumulate(photoB,projectionB,tiles[1],vec2(1,0),weights.y,ranges.y,color,total);
+        accumulate(photoC,projectionC,tiles[2],vec2(0,1),weights.z,ranges.z,color,total);
+        accumulate(photoD,projectionD,tiles[3],vec2(1,1),weights.w,ranges.w,color,total);
         if(ground>.5) {
           vec2 edge=smoothstep(vec2(2.6,1.3),vec2(3.9,2.9),abs(floorXY));
           color.a*=mix(1.,(1.-edge.x)*(1.-edge.y),softenShadow);
@@ -162,7 +217,7 @@ class P7OrbitRenderer {
     gl.uniform3fv(gl.getUniformLocation(program,"target"),rig.target);
     gl.uniform1f(gl.getUniformLocation(program,"lens"),rig.focalScale);
     this.point = gl.getAttribLocation(program, "point");
-    this.u = Object.fromEntries(["camera","distanceToCamera","sources[0]","tiles[0]","ranges","weights","ground","inset","elevatedInset","depthPass","softenShadow"].map(n => [n, gl.getUniformLocation(program,n)]));
+    this.u = Object.fromEntries(["camera","distanceToCamera","sources[0]","tiles[0]","ranges","weights","ground","depthPass","softenShadow"].map(n => [n, gl.getUniformLocation(program,n)]));
     function upload(kind, data) {
       const buffer = gl.createBuffer();
       gl.bindBuffer(kind, buffer);
@@ -171,7 +226,7 @@ class P7OrbitRenderer {
     }
     this.body = upload(gl.ARRAY_BUFFER, mesh.positions);
     this.floor = upload(gl.ARRAY_BUFFER, new Float32Array([-4,-3,-.001,4,-3,-.001,-4,3,-.001,4,3,-.001]));
-    upload(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
+    this.index=upload(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
     this.count = mesh.indices.length;
     gl.enableVertexAttribArray(this.point);
     function texture(filter) {
@@ -183,12 +238,12 @@ class P7OrbitRenderer {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       return tex;
     }
-    this.appearance = texture(gl.LINEAR);
-    gl.activeTexture(gl.TEXTURE2);
-    this.raisedAppearance = texture(gl.LINEAR);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
-    gl.uniform1i(gl.getUniformLocation(program,"elevations"),2);
-    gl.activeTexture(gl.TEXTURE1);
+    this.textures=new Map();
+    this.makeTexture=texture;
+    ["photoA","photoB","photoC","photoD","depthViews"].forEach((name,unit)=>{
+      gl.uniform1i(gl.getUniformLocation(program,name),unit);
+    });
+    gl.activeTexture(gl.TEXTURE4);
     this.depthTexture = texture(gl.NEAREST);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,896,408,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
     this.depthBuffer = gl.createFramebuffer();
@@ -199,34 +254,49 @@ class P7OrbitRenderer {
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,gl.getParameter(gl.RENDERBUFFER_BINDING));
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw new Error("Depth views unavailable");
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-    gl.uniform1i(gl.getUniformLocation(program,"depthViews"),1);
     gl.activeTexture(gl.TEXTURE0);
     this.sector = -1;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    this.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    this.maxBuffer=Math.min(2240,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
     gl.enable(gl.DEPTH_TEST);
   }
-  texture(img, raised=false) {
-    const gl = this.gl;
-    const rows=raised ? this.camera.extraRows : 6;
-    if (img.width > this.maxTexture || img.height > this.maxTexture) {
-      const reduced = document.createElement("canvas");
-      const scale = Math.min(this.maxTexture/img.width, this.maxTexture/img.height);
-      reduced.width = 6*Math.floor(img.width*scale/6);
-      reduced.height = rows*Math.floor(img.height*scale/rows);
-      reduced.getContext("2d").drawImage(img,0,0,reduced.width,reduced.height);
-      img = reduced;
+  setGeometry(mesh) {
+    const gl=this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER,this.body);
+    gl.bufferData(gl.ARRAY_BUFFER,mesh.positions,gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,this.index);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,mesh.indices,gl.STATIC_DRAW);
+    this.count=mesh.indices.length;
+    this.sector=-1;
+  }
+  setPhotos(photos) {
+    if(this.photos===photos) return;
+    for(const tex of this.textures.values()) this.gl.deleteTexture(tex);
+    this.textures.clear();
+    this.bound=[];
+    this.photos=photos;
+  }
+  bindPhoto(frame, unit) {
+    const gl=this.gl;
+    gl.activeTexture(gl.TEXTURE0+unit);
+    let tex=this.textures.get(frame);
+    if (tex) {
+      this.textures.delete(frame);
+      gl.bindTexture(gl.TEXTURE_2D,tex);
+    } else {
+      tex=this.makeTexture(gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,frame.image);
     }
-    gl.activeTexture(raised ? gl.TEXTURE2 : gl.TEXTURE0);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
-    gl.uniform2f(raised ? this.u.elevatedInset : this.u.inset, 3/img.width, rows*.5/img.height);
-    gl.activeTexture(gl.TEXTURE0);
-    if (raised) this.hasElevations=true;
-    return true;
+    this.textures.set(frame,tex);
+    if (this.textures.size>12) {
+      const oldest=this.textures.keys().next().value;
+      gl.deleteTexture(this.textures.get(oldest));
+      this.textures.delete(oldest);
+    }
   }
   resize(width, height) {
-    const density = Math.min(window.devicePixelRatio || 1, 1.5);
-    const w = Math.max(2, Math.min(1120, Math.round(Math.min(width, height*1120/510)*density)));
+    const density = window.devicePixelRatio || 1;
+    const w = Math.max(2, Math.min(this.maxBuffer, Math.round(Math.min(width, height*1120/510)*density)));
     const h = Math.round(w*510/1120);
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
@@ -236,8 +306,20 @@ class P7OrbitRenderer {
   }
   draw(angle,tilt=0) {
     const gl = this.gl, u = this.u;
-    const view=this.camera.view(angle,tilt,this.hasElevations);
+    if (!this.photos?.rows.length) return;
+    const view=this.camera.view(angle,tilt,this.photos);
     const key=view.sources.map(s=>s.key).join("/");
+    const frames=view.sources.map(s=>this.photos.frames.get(s.key));
+    if(frames.length!==this.bound.length || frames.some((frame,i)=>frame!==this.bound[i])) {
+      const rectangles=[];
+      for(let i=0;i<4;i++) {
+        const frame=frames[i]||frames[0];
+        this.bindPhoto(frame,i);
+        rectangles.push(frame.left/1120,frame.top/510,1120/frame.image.width,510/frame.image.height);
+      }
+      gl.uniform4fv(u["tiles[0]"],rectangles);
+      this.bound=frames;
+    }
     function pointCamera(pose) {
       gl.uniform4f(u.camera,pose.sa,pose.ca,pose.sp,pose.cp);
       gl.uniform1f(u.distanceToCamera,pose.distance);
@@ -245,18 +327,16 @@ class P7OrbitRenderer {
     // Reject a source photograph where a closer part of the car would occlude the point.
     // Source depths are reused while the camera stays between the same photographs.
     if (this.sector !== key) {
-      const sources=[], tiles=[], ranges=[];
+      const sources=[], ranges=[];
       for (let i=0;i<4;i++) {
         const s=view.sources[i] || view.sources[0], p=s.pose;
         sources.push(p.sa,p.ca,p.sp,p.cp);
-        tiles.push(s.x/6,s.y/s.rows,(s.raised?-1:1)/6,1/s.rows);
         ranges.push(p.distance);
       }
       gl.uniform4fv(u["sources[0]"],sources);
-      gl.uniform4fv(u["tiles[0]"],tiles);
       gl.uniform4fv(u.ranges,ranges);
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D,this.appearance);
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D,null);
       gl.bindFramebuffer(gl.FRAMEBUFFER,this.depthBuffer);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.uniform1f(u.depthPass,1);
@@ -276,7 +356,7 @@ class P7OrbitRenderer {
     }
     pointCamera(view.camera);
     const w=view.weights;
-    gl.uniform4f(u.weights,w[0],w[1],w[2]||0,w[3]||0);
+    gl.uniform4f(u.weights,w[0],w[1]||0,w[2]||0,w[3]||0);
     gl.uniform1f(u.softenShadow,Math.min(1,Math.abs(tilt)/12));
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.floor);

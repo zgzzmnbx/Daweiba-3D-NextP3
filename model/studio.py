@@ -81,8 +81,12 @@ def main(args):
     opts.add_argument('--output',type=Path,help="Directory for this geometry revision's source PNGs")
     opts.add_argument('--export',action='store_true')
     opts.add_argument('--pack-display',action='store_true')
+    opts.add_argument('--wheels',choices=('stock','cross'),default='stock')
     ns=opts.parse_args(args)
     scene=bpy.context.scene
+    if '轮毂样式' in scene:
+        from wheels import select_style
+        select_style(scene,ns.wheels)
     if ns.pack_display:
         enable_variants()
         sys.path.insert(0,str(ROOT/'model'))
@@ -102,9 +106,11 @@ def main(args):
             bs.inputs['Alpha'].default_value=alpha
             tree.links.new(bs.outputs[0],tree.nodes['Material Output'].inputs[0])
         bpy.ops.object.select_all(action='DESELECT')
+        graph=bpy.context.evaluated_depsgraph_get()
         for obj in bpy.data.collections['P7 · E29'].all_objects:
-            obj.select_set(True)
-        bpy.ops.export_scene.gltf(filepath=str(ROOT/'model'/'P7-E29.glb'),
+            if not obj.evaluated_get(graph).hide_render: obj.select_set(True)
+        output='P7-E29.glb' if ns.wheels=='stock' else 'P7-E29-白色十字.glb'
+        bpy.ops.export_scene.gltf(filepath=str(ROOT/'model'/output),
             use_selection=True,export_format='GLB',export_apply=True,
             export_yup=True,export_cameras=False,export_lights=False)
         return

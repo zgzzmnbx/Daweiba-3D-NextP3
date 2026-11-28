@@ -42,6 +42,8 @@ def materials():
         'leather':('21 · Cabin | mineral grey',(.11,.128,.15),.04,.43),
         'screen':('22 · Centre display',(.018,.021,.034),.0,.36),
         'frit':('23 · Glazing | enamel frit',(.0028,.0036,.0045),.03,.26),
+        'wheelwhite':('Wheel | pearl white machined face',(.82,.84,.86),.27,.25,.30),
+        'wheelroot':('Wheel | silver root facets',(.48,.50,.53),.42,.31),
         'ruby':('24 · Taillamp | passive ruby lens',(.143,.0035,.006),.38,.19,.45),
         'gunmetal':('25 · Tailgate | dark titanium',(.058,.065,.072),.82,.24,.18),
         'hatchglass':('26 · Hatch privacy glazing',(.007,.013,.020),.02,.19),
@@ -52,10 +54,11 @@ def materials():
     for key,transparency in (('glass',.44),('sideglass',.31),('roofglass',.13),('hatchglass',.16)):
         tree=mats[key].node_tree
         bs=tree.nodes['Principled BSDF']
-        bs.inputs['Base Color'].default_value=(.006,.010,.014,1)
+        raked=key in ('glass','hatchglass')
+        bs.inputs['Base Color'].default_value=(.012,.021,.031,1) if raked else (.006,.010,.014,1)
         bs.inputs['Metallic'].default_value=0
-        bs.inputs['Roughness'].default_value=.19
-        bs.inputs['Specular IOR Level'].default_value=.32
+        bs.inputs['Roughness'].default_value=.085 if raked else .19
+        bs.inputs['Specular IOR Level'].default_value=.5 if raked else .32
         bs.inputs['IOR'].default_value=1.49
         bs.inputs['Coat Weight'].default_value=0
         # A one-sided laminate passes a tinted view of the cabin. The dielectric
@@ -70,7 +73,7 @@ def materials():
         laminate=tree.nodes.new('ShaderNodeEmission')
         tree.links.new(tint.outputs['Color'],laminate.inputs[0])
         reflection=tree.nodes.new('ShaderNodeMixShader')
-        reflection.inputs[0].default_value=.15
+        reflection.inputs[0].default_value=.66 if raked else .15
         tree.links.new(laminate.outputs[0],reflection.inputs[1])
         tree.links.new(bs.outputs[0],reflection.inputs[2])
         mix=tree.nodes.new('ShaderNodeMixShader')
@@ -84,8 +87,8 @@ def materials():
 def plates(m,g):
     for side,name in ((-1,"Front"),(1,"Rear")):
         face=body.end_point(body.FRONT if side<0 else body.REAR,0,.72)
-        x=face[0]-.025 if side<0 else body.rear_at(0,.346,.021)[0]
-        z=face[2] if side<0 else .346
+        x=face[0]-.025 if side<0 else body.rear_at(0,.370,.021)[0]
+        z=face[2] if side<0 else .370
         if side<0:
             for y in (-.125,.125):
                 box("Front | floating plate support",(x+.027,y,z),(.067,.018,.027),m['trim'],g,.005)
@@ -316,7 +319,7 @@ def main():
     sc.unit_settings.length_unit='METERS'
     sc['vehicle']="XPENG P7 / E29 · 820 · independent exterior study"
     sc['reference_mm']="5017 × 1970 × 1427, wheelbase 3008; width excludes mirrors"
-    sc['version']="0.3.0"
+    sc['version']="0.4.0"
     sc['exterior_paint']=PAINTS[DEFAULT][0]
     vehicle=collection("P7 · E29",sc.collection)
     names={'body':'01 | Exterior panels','glass':'02 | Glass and pillars',

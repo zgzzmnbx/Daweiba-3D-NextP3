@@ -95,7 +95,7 @@ async function exercise(browser, software) {
       };
     },software);
     await page.goto(url,{waitUntil:"domcontentloaded",timeout:60000});
-    await page.waitForFunction(sw=>orbit.elevated?.width===3360 && (sw ? !!orbit.dense : !!orbit.gpu && orbit.atlas?.width===4032),software,{timeout:90000});
+    await page.waitForFunction(sw=>orbit.table.dataset.orbitDetail==="true" && (sw ? !!orbit.dense : !!orbit.gpu),software,{timeout:90000});
     if (!software) await checkCamera(page);
     const table = page.locator("#turntable");
     await table.scrollIntoViewIfNeeded();
@@ -139,7 +139,7 @@ async function exercise(browser, software) {
     await page.locator("#lights").tap();
     await page.locator("summary").tap();
     await page.locator('label:has(input[value="purple"])').tap();
-    await page.waitForFunction(sw=>orbit.atlasLook==="purple-off" && orbit.elevated?.width===3360 && (sw ? !!orbit.dense : orbit.atlas.width===4032),software,{timeout:90000});
+    await page.waitForFunction(sw=>orbit.look==="purple-off" && orbit.table.dataset.orbitDetail==="true" && (sw ? !!orbit.dense : !!orbit.gpu),software,{timeout:90000});
     assert.deepEqual((await orientation()).slice(0,2),diagonal.slice(0,2));
     await page.locator('[data-view="13"]').tap();
     await page.waitForFunction(()=>new URL(document.querySelector("#car").currentSrc).pathname.endsWith("/purple/off/13.webp"));

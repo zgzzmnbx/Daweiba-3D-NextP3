@@ -17,11 +17,15 @@ from studio import ORBIT_LENS, ORBIT_RADIUS, ORBIT_RISE, ORBIT_START, ORBIT_TARG
 from render_elevations import BEARINGS, ELEVATIONS
 
 
-def build(output):
+def build(output,style='stock'):
+    if '轮毂样式' in bpy.context.scene:
+        from wheels import select_style
+        select_style(bpy.context.scene,style)
     graph = bpy.context.evaluated_depsgraph_get()
     points, faces, offset = [], [], 0
     for obj in bpy.data.collections["P7 · E29"].all_objects:
         evaluated = obj.evaluated_get(graph)
+        if evaluated.hide_render: continue
         mesh = evaluated.to_mesh()
         if not mesh:
             continue
@@ -88,12 +92,14 @@ def build(output):
                 focalScale=2*ORBIT_LENS/bpy.context.scene.camera.data.sensor_width,start=ORBIT_START,
                 elevations=ELEVATIONS,elevatedBearings=BEARINGS)
     rig=json.dumps(camera,separators=(',',':'))
-    (output / "mesh.js").write_text(f'P7OrbitAsset("mesh","{encoded}",{rig});\n',encoding="ascii",newline="\n")
+    name="mesh" if style=="stock" else "mesh-cross"
+    (output / (name+".js")).write_text(f'P7OrbitAsset("{name}","{encoded}",{rig});\n',encoding="ascii",newline="\n")
     print("Packed", len(vertices), "vertices,", len(triangles), "triangles,", len(encoded), "bytes.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "cockpit/assets/turntable")
+    parser.add_argument("--wheels", choices=("stock","cross"), default="stock")
     args = parser.parse_args(sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else [])
-    build(args.output)
+    build(args.output,args.wheels)

@@ -68,7 +68,13 @@ main { flex: 1 0 auto; min-height: 512px; padding: clamp(16px, 2.5vh, 32px) var(
 .vehicle-heading h1 { margin: 0; font-size: clamp(33px, 3.05vw, 62px); font-weight: 510; letter-spacing: -.075em; line-height: 1.12 }
 .vehicle-heading h1 em { font-weight: 550; letter-spacing: -.07em; font-size: 1.09em; margin-left: .045em }
 .variant { margin: 10px 0 0; gap: 9px; color: #b5b5c0; font-size: clamp(13px, 1.05vw, 19px); letter-spacing: .005em }
-.variant-divider { height: 3px; width: 3px; border-radius: 50%; background: #747580 }
+.variant-trim { white-space: nowrap }
+.wheel-picker { display: inline-flex; align-items: center; position: relative; pointer-events: auto }
+.wheel-picker select { appearance: none; min-height: 38px; margin: -5px 0; padding: 0 26px 0 10px; border: 1px solid #50525c; border-radius: 8px; color: #e2e2e8; background: #1d1f26; font: inherit; cursor: pointer; touch-action: manipulation }
+.wheel-picker svg { position: absolute; right: 8px; width: 12px; height: 12px; transform: rotate(90deg); color: #abaeba; pointer-events: none }
+.wheel-picker select:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+@media (pointer:coarse) { .wheel-picker select { min-height: 44px } }
+@media (max-width:580px) { .variant-trim { display: none } }
 .paint-picker { pointer-events: auto; position: relative; --swatch: #32646b }
 .paint-picker summary { display: flex; align-items: center; gap: 7px; list-style: none; min-height: 38px; padding: 0 9px; margin: -5px 0 -5px -2px; border: 1px solid #50525c; border-radius: 8px; background: #1d1f26; color: #e2e2e8; cursor: pointer; touch-action: manipulation }
 .paint-picker summary::-webkit-details-marker { display: none }

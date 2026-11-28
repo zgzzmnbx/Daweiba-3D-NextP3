@@ -45,6 +45,21 @@ def check(view, landmarks):
         print(f"{view:13s} {label:20s} {screen[0]:6.1f}, {screen[1]:6.1f}   error {error:4.1f} px")
         assert error <= tolerance, (view, label, error, tolerance)
 
+def windshield_edge_at(scanline):
+    scene=bpy.context.scene
+    camera=bpy.data.objects["Camera | E29 front-quarter"]
+    width,height=camera["reference_pixels"]
+    obj=bpy.data.objects["Windshield"]
+    # Each transverse section ends at the near A pillar in this camera.
+    verts=obj.data.vertices
+    edge=[obj.matrix_world @ verts[i].co for i in range(48,len(verts),49)]
+    points=[world_to_camera_view(scene,camera,v) for v in edge]
+    for a,b in zip(points,points[1:]):
+        ay,by=height*(1-a.y),height*(1-b.y)
+        if min(ay,by)<=scanline<=max(ay,by):
+            return width*(a.x+(b.x-a.x)*(scanline-ay)/(by-ay))
+    raise AssertionError("Windshield edge did not cross the reference scanline")
+
 
 # Pixel positions on the original 904 x 508 images. Tolerances allow for
 # the finite width of the luminous strip and the hand-picked glass corners.
@@ -52,7 +67,12 @@ check("front-quarter", [
     ("DRL end", lamp_tip("Front | light signature", 1), (644, 356), 6),
     ("windshield header", glass_corner("Windshield", 1), (438, 202), 6),
 ])
+windshield_x=windshield_edge_at(236)
+print(f"front-quarter A pillar at y=236    x={windshield_x:.2f}   error {abs(windshield_x-465):.2f} px")
+assert abs(windshield_x-465)<=3.5, ("windshield bow",windshield_x)
+corner=bpy.data.objects["Rear | corner cassette"]
 check("rear-quarter", [
-    ("hatch glass corner", glass_corner("Hatch glass", -1), (665, 284.5), 11),
-    ("tail lamp end", lamp_tip("Rear | light signature", -1), (691.5, 304.5), 15),
+    ("hatch glass corner", glass_corner("Hatch glass", -1), (665, 284.5), 5),
+    ("tail lamp end", lamp_tip("Rear | light signature", -1), (691.5, 304.5), 6),
+    ("corner lamp foot", corner.matrix_world @ corner.data.vertices[2].co, (670, 333.8), 7),
 ])

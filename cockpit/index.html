@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101115">
   <title>小鹏 P7 · 智能座舱</title>
-  <link rel="stylesheet" href="cockpit.css?v=ui010-orbit">
-  <link rel="preload" as="script" href="assets/turntable/green-on-small.js?v=ui010-orbit">
-  <script src="orbit-camera.js?v=ui010-orbit" defer></script>
-  <script src="orbit-renderer.js?v=ui010-orbit" defer></script>
-  <script src="orbit-software.js?v=ui010-orbit" defer></script>
-  <script src="orbit.js?v=ui010-orbit" defer></script>
-  <script src="cockpit.js?v=021" defer></script>
+  <link rel="stylesheet" href="cockpit.css?v=ui020-wheel">
+  <link rel="preload" as="script" fetchpriority="high" href="assets/orbit-hd/green-on-base.js?v=ui020-wheel">
+  <script src="orbit-camera.js?v=ui020-wheel" defer></script>
+  <script src="orbit-renderer.js?v=ui020-wheel" defer></script>
+  <script src="orbit-software.js?v=ui020-wheel" defer></script>
+  <script src="orbit.js?v=ui020-wheel" defer></script>
+  <script src="cockpit.js?v=ui020-wheel" defer></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -64,13 +64,19 @@
                   <label class="matte" style="--swatch:#969ba6"><input type="radio" name="paint" value="matte"><i aria-hidden="true"></i><span>哑光新月银</span></label>
                 </fieldset>
               </details>
-              <i class="variant-divider" aria-hidden="true"></i>820 超长续航版
+              <label class="wheel-picker">
+                <select id="wheel-style" aria-label="轮毂样式">
+                  <option value="stock">原款轮毂</option><option value="cross">白色十字</option>
+                </select>
+                <svg aria-hidden="true"><use href="#i-next"/></svg>
+              </label>
+              <span class="variant-trim">820 超长续航版</span>
             </div>
           </div>
           <span class="gear"><b>P</b>驻车</span>
         </div>
         <div class="turntable" id="turntable" tabindex="0" role="slider" aria-label="车身视角，左右旋转，上下俯仰，也可使用方向键" aria-valuemin="0" aria-valuemax="359.99" aria-valuenow="0" aria-valuetext="前侧视角">
-          <img id="car" src="assets/orbit/green/on/00.webp?v=ui010-orbit" alt="星瀚绿小鹏 P7，前侧视角" width="1120" height="510" fetchpriority="high" draggable="false">
+          <img id="car" src="assets/orbit/green/on/00.webp?v=ui020-wheel" alt="星瀚绿小鹏 P7，前侧视角" width="1120" height="510" fetchpriority="high" draggable="false">
           <canvas class="orbit-tiles" width="1120" height="510" aria-hidden="true"></canvas>
           <canvas class="orbit-mesh" width="1120" height="510" aria-hidden="true"></canvas>
         </div>
@@ -109,7 +115,7 @@
     </section>
   </main>
 </div>
-<footer class="cockpit-version">版本 0.1.0</footer>
+<footer class="cockpit-version">版本 0.2.0</footer>
 
 <dialog id="panel" aria-labelledby="panel-title" closedby="any">
   <div class="panel-head"><h1 id="panel-title"></h1><form method="dialog"><button class="icon-button" aria-label="关闭面板" autofocus><svg><use href="#i-close"/></svg></button></form></div>

@@ -9,18 +9,18 @@ ARCH_R = .397
 WIDTH = [(FRONT,.884),(-2.37,.923),(-1.85,.974),(-1.48,.985),(-.92,.968),
          (-.25,.957),(.62,.967),(1.46,.985),(1.92,.978),(2.32,.936),(REAR,.857)]
 BELT = [(FRONT,.659),(-2.32,.744),(-1.85,.876),(-1.47,.913),(-.90,.935),
-        (-.25,.937),(.48,.964),(1.13,1.013),(1.63,1.045),(2.08,1.005),(REAR,.949)]
+        (-.25,.937),(.48,.964),(1.13,1.013),(1.63,1.045),(2.08,1.005),(REAR,.926)]
 CROWN = [(FRONT,.663),(-2.32,.731),(-1.83,.824),(-1.34,.871),(-.87,.922),
-         (.42,.949),(1.35,.992),(1.95,1.018),(2.25,.984),(REAR,.953)]
+         (.42,.949),(1.35,.992),(1.95,1.018),(2.25,.984),(REAR,.928)]
 CANOPY = [(-1.09,.916),(-.90,1.014),(-.61,1.166),(-.34,1.281),
           (-.08,1.365),(.19,1.411),(.43,1.4238),(.68,1.417),(.91,1.392),
           (1.18,1.331),(1.49,1.241),(1.74,1.161),(2.03,1.069),(2.19,1.012),(2.31,.961)]
-GLASS_BASE = [(-1.09,.812),(-.72,.852),(-.20,.865),(.55,.875),(1.09,.854),
+GLASS_BASE = [(-1.09,.855),(-.72,.866),(-.20,.865),(.55,.875),(1.09,.854),
               (1.65,.820),(2.31,.718)]
 # Upper and lower outlines digitized against the factory broadside photograph.
 # Heights converge above the rising rear shoulder, leaving the thick metal C-pillar.
-SIDE_UPPER = [(-.91,.939),(-.78,1.026),(-.56,1.151),(-.30,1.258),
-              (-.035,1.327),(.25,1.350),(.53,1.345),(.85,1.322),
+SIDE_UPPER = [(-.91,.940),(-.78,.992),(-.56,1.089),(-.30,1.211),
+              (-.135,1.279),(-.035,1.310),(.12,1.334),(.25,1.345),(.53,1.345),(.85,1.322),
               (1.12,1.286),(1.39,1.229),(1.54,1.182),(1.586,1.148),(1.598,1.123)]
 SIDE_LOWER = [(-.91,.938),(-.78,.942),(-.25,.956),(.25,.974),(.72,.995),
               (1.09,1.021),(1.36,1.050),(1.52,1.073),(1.578,1.091),(1.598,1.122)]
@@ -50,9 +50,13 @@ def end_bias(x, t, u=0):
         relief=spline([(0,.009),(.09,.009),(.18,.012),(.51,.021),(.59,.029),
                        (.72,.058),(.90,.084),(1,.035)],u)
         return front*(.359*abs(t)**2.65+relief+.089*u**1.4*abs(t)**3)
-    setback=spline([(0,0),(.14,.023),(.24,.030),(.46,.048),(.59,.082),
-                    (.65,.065),(.705,.046),(.82,.057),(1,.107)],u)
-    return -rear*(setback+.097*abs(t)**3.6+.168*u*abs(t)**2.8)
+    # The deck and lamp terminate on a crisp ledge. Most of the wrap into
+    # the quarter panel happens outboard of the lamp, not across the tailgate.
+    setback=spline([(0,0),(.13,.013),(.47,.047),(.54,.056),(.59,.071),
+                    (.63,.065),(.69,.047),(.82,.068),(1,.120)],u)
+    edge=max(0,(abs(t)-.92)/.08)
+    return -rear*(setback+.012*abs(t)**4+.035*edge**2
+                  +u*(.020*abs(t)**2+.022*edge**2))
 
 
 def deck_z(x,t):
@@ -66,7 +70,7 @@ def deck_z(x,t):
        +(.012+.017*front+.022*hip)*exp(-((t-.85)/.19)**2)-drop*t**13)
     nose=max(0,1-(x-FRONT)/.42)**2
     tail=max(0,1-(REAR-x)/.43)**2
-    return lerp(lerp(z,.663+.002*t*t-.012*t**8,nose),.953+.008*t*t-.032*t**8,tail)
+    return lerp(lerp(z,.663+.002*t*t-.012*t**8,nose),.928+.008*t*t-.032*t**8,tail)
 
 
 def deck(x,t):
@@ -111,17 +115,73 @@ def rear_at(t,z,offset=0):
 def canopy_x(x,t):
     k = max(0,1-(x+1.09)/.60)
     r = max(0,1-(2.31-x)/.76)
-    return x+(.20*k*k-.085*r*r)*t*t
+    return x+(.20*k*k-.043*r*r)*t*t
 
 
-def canopy(x,t,offset=0):
+def roof_shell(x,t):
     sx=canopy_x(x,t)
     y=t*spline(GLASS_BASE,x)
     fraction=y/(width(sx)-.011)
     base=deck_z(sx,fraction)
     join=min(1,max(0,(x+1.09)/.10),max(0,(2.31-x)/.13))
     z=lerp(base,spline(CANOPY,x)-.020*t*t,(1-abs(t)**6.7)*join)
-    return sx+end_bias(sx,fraction),y+t*offset,z+offset
+    return sx+end_bias(sx,fraction),y,z
+
+
+WINDSHIELD_FOOT, WINDSHIELD_HEADER = -1.078, -.135
+
+
+def windshield_limit(u):
+    return lerp(.971,.792,u)
+
+
+def front_section(u,t):
+    """Ruled windshield and adjacent pillar, calibrated at the cowl and roof rail."""
+    edge=windshield_limit(u)
+    q=min(1,abs(t)/edge)
+    # Bow varies across the glass. Its longitudinal ruling is nearly straight.
+    foot_x=-1.078+.182*q*q
+    head_x=-.255+.073*q*q
+    foot_z=deck_z(foot_x,.838*q/(width(foot_x)-.011))+.003
+    head_z=1.350-.026*q*q
+    x=lerp(foot_x,head_x,u)
+    y=lerp(.838,.671,u)*q
+    z=lerp(foot_z,head_z,u)+.005*sin(pi*u)*(1-.4*q*q)
+    if abs(t)>edge:
+        across=(abs(t)-edge)/(1-edge)
+        station=lerp(WINDSHIELD_FOOT,WINDSHIELD_HEADER,u)
+        outer_x,outer_y,outer_z=roof_shell(station,1)
+        x=lerp(x,outer_x,across)
+        y=lerp(y,outer_y,across)
+        z=lerp(z,outer_z,across**1.16)
+    return x,(-y if t<0 else y),z
+
+
+def canopy(x,t,offset=0):
+    foot,head=WINDSHIELD_FOOT,WINDSHIELD_HEADER
+    if x<foot:
+        mix=(x+1.09)/(foot+1.09)
+        p=tuple(lerp(a,b,mix) for a,b in zip(roof_shell(-1.09,t),front_section(0,t)))
+    elif x<=head:
+        p=front_section((x-foot)/(head-foot),t)
+    elif x<.22:
+        # Carry the glass tangent into the short painted header, then turn
+        # onto the flatter roof. The shoulder perimeter still meets the deck.
+        end=.22
+        span=end-head
+        u=(x-head)/span
+        a,b=front_section(1,t),roof_shell(end,t)
+        near=front_section(.995,t);far=roof_shell(end+.005,t)
+        p=tuple(lerp(a[i],b[i],u*u*(3-2*u))+
+                span*((a[i]-near[i])/(.005*(head-foot))*u*(1-u)**2-
+                      (far[i]-b[i])/.005*u*u*(1-u)) for i in range(3))
+    else:
+        p=roof_shell(x,t)
+    # All panels terminate on the same continuous opening in the stamped deck.
+    if abs(t)>.95 and head<x<.22:
+        k=(abs(t)-.95)/.05
+        p=tuple(lerp(a,b,k*k*(3-2*k)) for a,b in zip(p,roof_shell(x,t)))
+    return p[0],p[1]+t*offset,p[2]+offset
 
 
 from functools import lru_cache
@@ -319,7 +379,10 @@ def build(groups, m):
             m['blackchrome'],trim,.004)
         def lower_quarter(a,v):
             xp=lerp(1.918,REAR,a)
-            h=lerp(1-.20*a**.85,1,v)
+            low=bottom(xp);top=deck_z(xp,1)
+            lip=max(low,spline([(1.918,.220),(2.04,.225),(2.17,.263),
+                    (2.32,.361),(2.43,.476),(REAR,.561)],xp))
+            h=lerp((top-lip)/(top-low),1,v)
             px,py,pz=side(xp,h,s)
             return px,py+s*.003,pz
         patch(label+" | rear bumper return",lower_quarter,38,9,m['trim'],trim,s<0)
@@ -380,9 +443,9 @@ def build(groups, m):
         if SIDE_UPPER[0][0] <= x <= SIDE_UPPER[-1][0]:
             return min(requested,side_limits(x)[0]-rail)
         return requested
-    panes=[("Windshield",-1.078,-.135,lambda t:glass_edge(lerp(-1.078,-.135,t),lerp(.957,.774,t),.035),m['glass']),
+    panes=[("Windshield",WINDSHIELD_FOOT,WINDSHIELD_HEADER,windshield_limit,m['glass']),
            ("Panoramic glass roof",.012,.925,lambda t:glass_edge(lerp(.012,.925,t),.764,.064),m['roofglass']),
-           ("Hatch glass",.941,2.245,lambda t:glass_edge(lerp(.941,2.245,t),lerp(.744,.886,t),.076),m['hatchglass'])]
+           ("Hatch glass",.941,2.280,lambda t:lerp(.640,.685,t)/spline(GLASS_BASE,lerp(.941,2.280,t)),m['hatchglass'])]
     # Build the painted frame around real apertures so that the cockpit stays accessible.
     side_start,side_end=SIDE_UPPER[0][0],SIDE_UPPER[-1][0]
     cuts=sorted({-1.09,2.31,side_start,side_end,*[p[j] for p in panes for j in (1,2)]})
@@ -396,7 +459,7 @@ def build(groups, m):
                 inner=p[3]((x-p[1])/(p[2]-p[1])) if p else 0
                 outer=side_limits(x)[0] if side_open else 1
                 return canopy(x,sign*lerp(inner,outer,v))
-            a_pillar=p and p[0]=="Windshield" and side_open
+            a_pillar=p and p[0]=="Windshield"
             patch("Cabin | A pillar" if a_pillar else "Cabin | painted roof frame",rail,
                   max(3,int((xb-xa)*65)),20,m['frit'] if a_pillar else m['paint'],body,sign<0)
             if side_open:
@@ -413,9 +476,17 @@ def build(groups, m):
     for spec in panes:
         pane(*spec)
     def cowl(a,v):
-        t=lerp(-.940,.940,a)
-        return canopy(-1.079+.033*v,t,.0040)
+        t=2*a-1
+        station=WINDSHIELD_FOOT+(.061+.021*abs(t)**4)*v
+        return canopy(station,t*windshield_limit((station-WINDSHIELD_FOOT)/(WINDSHIELD_HEADER-WINDSHIELD_FOOT)),.0043)
     patch("Windshield | ceramic lower border",cowl,75,4,m['frit'],glazing,True)
+    def sensor_mask(a,v,offset=-.008):
+        x=WINDSHIELD_HEADER-.017-.105*a
+        t=(2*v-1)*(.135-.053*a)
+        return canopy(x,t,offset)
+    patch("Windshield | camera shroud",sensor_mask,16,12,m['frit'],glazing)
+    patch("Windshield | sensor aperture",lambda a,v:sensor_mask(.30+.43*a,.48+.30*v,-.007),
+          8,6,m['lampglass'],glazing)
     for offset in (-.43,.40):
         line("Windshield | resting wiper",points(lambda a:canopy(-1.025+.021*sin(pi*a),
              offset+lerp(-.38,.34,a),.005),40),.0038,m['gap'],trim)

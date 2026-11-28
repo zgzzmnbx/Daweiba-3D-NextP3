@@ -2,7 +2,7 @@
 
 // Blender world axes, lens and framing are shared by both renderers.
 class P7OrbitCamera {
-  constructor(rig = {radius:8.8, rise:.97, target:[-.07,0,.69], focalScale:110/36, start:-40}) {
+  constructor(rig = {radius:15.35, rise:.35, target:[-.07,0,.69], focalScale:190/36, start:-40}) {
     this.rig = rig;
     this.level = Math.atan2(rig.rise, rig.radius)*180/Math.PI;
     this.distance = Math.hypot(rig.radius, rig.rise);
@@ -10,14 +10,11 @@ class P7OrbitCamera {
     const bearings=rig.elevatedBearings || 12;
     const pitches = [...elevations,this.level].sort((a,b)=>a-b);
     this.levelRow=pitches.indexOf(this.level);
-    this.extraRows=elevations.length*(bearings/6);
     this.rings = pitches.map((pitch, row) => {
       const raised = row !== this.levelRow;
       const count = raised ? bearings : 36;
       return Array.from({length:count}, (_, index) => {
-        const x = index%6, y = Math.floor(index/6) + (raised ? elevations.indexOf(pitch)*bearings/6 : 0);
-        return {pose:this.pose(index*360/count,pitch), raised, x, y, rows:raised ? this.extraRows : 6,
-          key:row+":"+index};
+        return {pose:this.pose(index*360/count,pitch),key:row+":"+index};
       });
     });
     this.pitches = pitches;
@@ -36,21 +33,27 @@ class P7OrbitCamera {
     }
     return {sa,ca,sp,cp,distance};
   }
-  view(angle, tilt, elevated) {
+  view(angle, tilt, photos) {
     const pitch = Math.max(-88, Math.min(88,this.level+tilt));
-    let lower=this.levelRow, upper=this.levelRow, fraction=0;
-    if (elevated && Math.abs(tilt)>.0001) {
-      upper=this.pitches.findIndex(p=>p>=pitch);
-      lower=Math.max(0,upper-1);
-      if (lower!==upper) fraction=(pitch-this.pitches[lower])/(this.pitches[upper]-this.pitches[lower]);
-      if (fraction>=1) {lower=upper; fraction=0;}
-    }
+    const rows=photos.rows;
+    const above=rows.find(row=>this.pitches[row]>=pitch);
+    const upper=above===undefined ? rows[rows.length-1] : above;
+    const previous=rows[Math.max(0,rows.indexOf(upper)-1)];
+    const lower=pitch>=this.pitches[upper] ? upper : previous;
+    const fraction=lower===upper ? 0 : (pitch-this.pitches[lower])/(this.pitches[upper]-this.pitches[lower]);
     const sources=[], weights=[];
     const append = (row, weight) => {
+      if(weight<=0) return;
       const ring=this.rings[row], position=((angle%360+360)%360)*ring.length/360;
-      const i=Math.floor(position), blend=position-i;
-      sources.push(ring[i],ring[(i+1)%ring.length]);
-      weights.push(weight*(1-blend),weight*blend);
+      const slots=photos.slots[row];
+      let next=slots.findIndex(slot=>slot>position);
+      if(next===-1) next=0;
+      const first=slots[(next+slots.length-1)%slots.length], last=slots[next];
+      const span=(last-first+ring.length)%ring.length;
+      const mix=span ? ((position-first+ring.length)%ring.length)/span : 0;
+      sources.push(ring[first]);
+      weights.push(weight*(1-mix));
+      if (span) {sources.push(ring[last]); weights.push(weight*mix);}
     };
     append(lower,1-fraction);
     if (upper!==lower) append(upper,fraction);
