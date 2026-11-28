@@ -9,12 +9,12 @@ async function run(browser, software) {
   const context = await browser.newContext({viewport:{width:1333,height:1073},deviceScaleFactor:1.5});
   try {
     const page=await context.newPage();
-    if (software) await page.addInitScript(()=>{
+    await page.addInitScript(noGL=>{
       const get=HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext=function(kind,...args) {
-        return kind.includes("webgl") ? null : get.call(this,kind,...args);
+        return kind==="webgl2" || (noGL && kind.includes("webgl")) ? null : get.call(this,kind,...args);
       };
-    });
+    },software);
     let unlock;
     const detailGate=new Promise(resolve=>{unlock=resolve;});
     await page.route("http://p7.test/**",async route=>{

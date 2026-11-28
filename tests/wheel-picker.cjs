@@ -11,12 +11,12 @@ async function run(browser, software) {
   const context = await browser.newContext({viewport:software?{width:390,height:844}:{width:1440,height:900},hasTouch:software});
   const page = await context.newPage();
   try {
-    if(software) await page.addInitScript(()=>{
+    await page.addInitScript(noGL=>{
       const original=HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext=function(kind,...args) {
-        return kind.includes("webgl") ? null : original.call(this,kind,...args);
+        return kind==="webgl2" || (noGL && kind.includes("webgl")) ? null : original.call(this,kind,...args);
       };
-    });
+    },software);
     await page.goto(url,{waitUntil:"domcontentloaded"});
     const picker=page.getByRole("combobox",{name:"轮毂样式"});
     assert.equal(await picker.count(),1,"The vehicle appearance panel needs a wheel selector");

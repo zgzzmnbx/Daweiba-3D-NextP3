@@ -65,7 +65,8 @@ const P7OrbitResources = (() => {
     }
     return {positions, indices, rig};
   }
-  return {frames, mesh, url, wheelLayer};
+  const vehicle=part=>read("vehicle-"+part,part==="model"?"high":"auto","assets/vehicle/"+part+".js");
+  return {frames, mesh, url, wheelLayer, vehicle};
 })();
 
 // Both the body and the masked wheel are calibrated crops of the same 1120 × 510 camera.

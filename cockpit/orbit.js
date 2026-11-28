@@ -6,6 +6,7 @@ class P7Turntable {
     this.feedback=feedback;
     this.poster=table.querySelector("img");
     this.canvas=table.querySelector(".orbit-mesh");
+    this.liveCanvas=table.querySelector(".orbit-live");
     this.tiles=table.querySelector(".orbit-tiles");
     this.presets=[...document.querySelectorAll("[data-view]")];
     this.hint=document.querySelector(".drag-hint span");
@@ -19,22 +20,44 @@ class P7Turntable {
     this.lookVersion=0;
     this.posterRequest=0;
     this.frameRequest=0;
-    this.rendererReady=this.startRenderer();
+    this.mode="starting";
+    this.primaryRequest=0;
+    this.primaryReady=Promise.resolve().then(()=>this.startPrimary());
+    this.liveCanvas.addEventListener("webglcontextlost",e=>{
+      e.preventDefault();
+      this.primaryRequest++;
+      this.live?.dispose();
+      this.live=null;
+      this.enablePhotos();
+    });
+    this.liveCanvas.addEventListener("webglcontextrestored",()=>{
+      this.primaryReady=this.startPrimary();
+    });
     this.canvas.addEventListener("webglcontextlost",e=>{
       e.preventDefault();
       this.gpu=null;
-      if(this.look) this.loadDense(this.look,this.lookVersion);
+      if(this.look && this.mode==="photos") this.loadDense(this.look,this.lookVersion);
       this.schedule();
     });
     this.canvas.addEventListener("webglcontextrestored",()=>{
-      this.rendererReady=this.startRenderer();
+      if(this.mode==="photos") this.rendererReady=this.startRenderer();
     });
-    const resize=()=>{
-      this.gpu?.resize(table.clientWidth,table.clientHeight);
+    const resize=entries=>{
+      const box=entries?.[0], physical=box?.devicePixelContentBoxSize?.[0];
+      const dpr=window.devicePixelRatio||1;
+      const cssWidth=box?.contentRect.width||0;
+      const ratio=physical && cssWidth && Math.abs(physical.inlineSize-cssWidth*dpr)<=1
+        ? physical.inlineSize/cssWidth : dpr;
+      this.pixelRatio=ratio;
+      this.live?.resize(table.clientWidth,table.clientHeight,ratio);
+      if(this.mode==="photos") this.gpu?.resize(table.clientWidth,table.clientHeight);
       this.schedule();
     };
-    if(window.ResizeObserver) new ResizeObserver(resize).observe(table);
-    else window.addEventListener("resize",resize);
+    if(window.ResizeObserver) {
+      const observer=new ResizeObserver(resize);
+      try {observer.observe(table,{box:"device-pixel-content-box"});} catch {observer.observe(table);}
+    }
+    window.addEventListener("resize",()=>resize());
     this.presets.forEach(b=>b.addEventListener("click",()=>this.select(Number(b.dataset.view)*10)));
     table.addEventListener("keydown",e=>{
       const next={ArrowRight:[this.angle+10,this.tilt],ArrowLeft:[this.angle-10,this.tilt],
@@ -48,6 +71,7 @@ class P7Turntable {
       this.drag={id:e.pointerId,x:e.clientX,y:e.clientY,
         yawStep:380/Math.max(342,table.clientWidth),tiltStep:150/Math.max(200,table.clientHeight)};
       table.setPointerCapture(e.pointerId);
+      if(this.mode!=="photos") return;
       if(!this.meshData) this.rendererReady=this.startRenderer();
       if(!this.loading && this.table.dataset.orbitDetail!=="true") this.loadLook(this.look,this.lookVersion);
       else if(this.meshData && !this.gpu && !this.dense && !this.denseRequest) this.loadDense(this.look,this.lookVersion);
@@ -66,6 +90,53 @@ class P7Turntable {
       this.settle();
     };
     for(const event of ["pointerup","pointercancel","lostpointercapture"]) table.addEventListener(event,end);
+  }
+  async startPrimary() {
+    const request=++this.primaryRequest;
+    try {
+      const gl=this.liveCanvas.getContext("webgl2",{alpha:true,antialias:true,depth:true,
+        premultipliedAlpha:true,powerPreference:"high-performance",failIfMajorPerformanceCaveat:true});
+      if(!gl || (!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float"))) {
+        this.enablePhotos();
+        return;
+      }
+      this.liveAssets ||= Promise.all(["engine","model","studio"].map(part=>
+        this.retry(()=>P7OrbitResources.vehicle(part),()=>true)))
+        .catch(error=>{this.liveAssets=null;throw error;});
+      const [engine,model,studio]=await this.liveAssets;
+      if(request!==this.primaryRequest) return;
+      const live=await engine.create(this.liveCanvas,gl,model,studio);
+      if(request!==this.primaryRequest) {live.dispose();return;}
+      this.live=live;
+      this.mode="live";
+      this.lookVersion++;
+      this.geometryRequest++;
+      this.posterRequest++;
+      this.software?.close();
+      this.software=null;
+      this.gpu?.setPhotos(new P7OrbitPhotos());
+      this.photos=this.dense=null;
+      this.loading=false;
+      this.level=live.orbit.level;
+      live.resize(this.table.clientWidth,this.table.clientHeight,this.pixelRatio);
+      live.appearance(this.paint,this.lights,this.wheel);
+      this.table.dataset.orbitDetail="true";
+      this.ready(true);
+      this.schedule();
+    } catch(error) {
+      if(request!==this.primaryRequest) return;
+      console.warn("P7 real-time renderer unavailable",error);
+      this.live?.dispose();
+      this.live=null;
+      this.enablePhotos();
+    }
+  }
+  enablePhotos() {
+    if(this.mode==="photos") return;
+    this.mode="photos";
+    this.table.dataset.surface=this.wheel==="cross"?"pending":"still";
+    this.rendererReady=this.startRenderer();
+    if(this.look) this.startPhotos();
   }
   async retry(work,current) {
     for(let i=0;current();i++) {
@@ -127,17 +198,27 @@ class P7Turntable {
     const paintLook=paint+"-"+(lights?"on":"off");
     const look=paintLook+(wheel==="cross"?"-cross":"");
     if(look===this.look) return;
+    this.paint=paint;
     this.paintLook=paintLook;
     if(this.wheel!==wheel) {
       this.wheel=wheel;
       this.meshData=null;
       this.meshWheel=null;
-      this.rendererReady=this.startRenderer();
+      if(this.mode==="photos") this.rendererReady=this.startRenderer();
     }
     this.look=look;
     this.name=name;
     this.lights=lights;
     this.folder="assets/orbit/"+(paint==="silver"?"":paint+"/")+(lights?"on/":"off/");
+    if(this.mode!=="photos") {
+      this.live?.appearance(paint,lights,wheel);
+      this.ready(!!this.live);
+      this.settle();
+      return;
+    }
+    this.startPhotos();
+  }
+  startPhotos() {
     this.posterRequest++;
     const version=++this.lookVersion;
     this.still="";
@@ -150,13 +231,13 @@ class P7Turntable {
     this.gpu?.setPhotos(this.photos);
     this.table.dataset.orbitDetail="false";
     this.ready(false);
-    this.loadLook(look,version);
+    this.loadLook(this.look,version);
     this.settle();
   }
   ready(loaded) {
     this.table.dataset.orbitReady=String(loaded);
     this.table.setAttribute("aria-busy",String(!loaded));
-    this.hint.textContent=loaded?"左右旋转，上下俯仰":"正在载入环视";
+    this.hint.textContent=loaded?"左右旋转，上下俯仰":this.mode==="starting"?"正在载入三维模型":"正在载入环视";
   }
   async loadLook(look,version) {
     const current=()=>version===this.lookVersion;
@@ -210,8 +291,13 @@ class P7Turntable {
   }
   settle() {
     this.schedule();
+    if(this.live) return;
     if(this.wheel==="cross" || this.tilt || Math.abs(this.angle/10-Math.round(this.angle/10))>.0001) return;
     const slot=Math.round(this.angle/10)%36, url=this.posterURL(slot);
+    if(this.mode!=="photos") {
+      if(this.poster.getAttribute("src")!==url) this.poster.src=url;
+      return;
+    }
     if(this.still===url) return;
     const request=++this.posterRequest, version=this.lookVersion;
     const img=new Image();
@@ -235,7 +321,12 @@ class P7Turntable {
     const slot=Math.round(this.angle/10)%36;
     const close=!this.tilt && Math.abs(this.angle/10-Math.round(this.angle/10))<.0001;
     let surface=this.wheel==="cross" && !this.photos?.rows.length ? this.table.dataset.surface || "still" : "still";
-    if(this.photos?.rows.length && !(close && this.still===this.posterURL(slot))) {
+    if(this.live) {
+      this.live.draw(this.angle,this.tilt);
+      surface="live";
+    } else if(this.mode==="starting" && this.wheel==="cross") {
+      surface="pending";
+    } else if(this.photos?.rows.length && !(close && this.still===this.posterURL(slot))) {
       // At a photographed bearing the reprojection is an identity. A direct native blit
       // avoids filtering the same pixels twice. The tolerance is below one screen pixel.
       const atPhoto=!this.tilt && Math.abs(this.angle/10-Math.round(this.angle/10))<.002;

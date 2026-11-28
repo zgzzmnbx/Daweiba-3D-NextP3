@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild vehicle.mjs --bundle --format=iife --target=es2020 --minify --legal-comments=inline --outfile=../../cockpit/assets/vehicle/engine.js"
+  },
+  "dependencies": { "three": "0.187.0" },
+  "devDependencies": { "esbuild": "0.20.2" }
+}

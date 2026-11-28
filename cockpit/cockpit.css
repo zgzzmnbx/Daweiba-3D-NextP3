@@ -105,6 +105,8 @@ main { flex: 1 0 auto; min-height: 512px; padding: clamp(16px, 2.5vh, 32px) var(
 .turntable img, .turntable canvas { grid-area: 1/1; display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; min-width: 0; min-height: 0 }
 .turntable canvas, .turntable[data-surface="mesh"] img, .turntable[data-surface="tiles"] img { visibility: hidden }
 .turntable[data-surface="mesh"] .orbit-mesh, .turntable[data-surface="tiles"] .orbit-tiles { visibility: visible }
+.turntable[data-surface="live"] img, .turntable[data-surface="pending"] img { visibility: hidden }
+.turntable[data-surface="live"] .orbit-live { visibility: visible }
 .viewbar { position: absolute; bottom: clamp(14px, 2.4vh, 33px); left: clamp(18px, 2vw, 38px); right: clamp(15px, 1.8vw, 34px); justify-content: space-between; gap: 12px }
 .drag-hint { gap: 8px; color: #aaaab7; font-size: clamp(13px, 1vw, 18px) }
 .drag-hint svg { width: 24px; height: 24px; color: #c0bfd0 }

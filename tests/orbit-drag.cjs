@@ -60,12 +60,11 @@ async function exercise(browser, software) {
       await route.fulfill({path:file,contentType:mime[path.extname(file)]});
     });
     await page.addInitScript(noGL=>{
-      if (noGL) {
-        const context = HTMLCanvasElement.prototype.getContext;
-        HTMLCanvasElement.prototype.getContext = function(kind,...args) {
-          return kind.includes("webgl") ? null : context.call(this,kind,...args);
-        };
-      }
+      // These assertions exercise the photographic WebGL 1 and software paths.
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(kind,...args) {
+        return kind==="webgl2" || (noGL && kind.includes("webgl")) ? null : getContext.call(this,kind,...args);
+      };
       const mini = document.createElement("canvas");
       mini.width = 40; mini.height = 18;
       const ctx = mini.getContext("2d",{willReadFrequently:true});
