@@ -3,4 +3,5 @@ __pycache__/
 *.pyc
 *.blend[0-9]*
 /*.bundle
+/P7-座舱离线包.zip
 /model/web/node_modules/
